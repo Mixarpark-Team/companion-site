@@ -469,7 +469,8 @@
       // утро: главная активность
       const morningEnd = last && !first ? checkOut - 30 : 13 * 60;
       if (clock < morningEnd - 60) {
-        if (wantsSki && getOn(R.ski, d) || (wantsSki && stay.find((a) => a.kind === "ski"))) {
+        const skiLate = wantsSki && getOn(R.ski, d) && toMin(openOn(getOn(R.ski, d), d)) >= morningEnd - 30; // склон открывается после обеда (например, по понедельникам)
+        if (!skiLate && (wantsSki && getOn(R.ski, d) || (wantsSki && stay.find((a) => a.kind === "ski")))) {
           const ski = getOn(R.ski, d) || stay.find((a) => a.kind === "ski");
           const skiDur = Math.max(120, (last ? morningEnd : 17 * 60) - clock);
           const rental = !profile.ownGear ? stay.find((a) => a.attachTo === ski.id) : null;
@@ -479,9 +480,10 @@
           clock = add(ski, st, Math.min(skiDur, morningEnd - st), { meta: { dayPass: true, sessionMin: skiDur } });
         } else {
           const main = pick(d, (a) => ["kids", "wellness", "activity"].includes(a.kind) && !(a.interests || []).includes("party") && !(a.weatherDependent && tweak.planB));
-          clock = add(main, clock, main && main.durationMin || 120, { until: morningEnd });
+          clock = add(main, clock, main && main.durationMin || 120, { until: skiLate ? Math.min(morningEnd, toMin(openOn(getOn(R.ski, d), d)) - 75) : morningEnd });
         }
       }
+      const skiAfterLunch = wantsSki && getOn(R.ski, d) && !used.has(R.ski) && toMin(openOn(getOn(R.ski, d), d)) >= morningEnd - 30;
       if (last && !first) {
         const out = Math.max(Math.min(clock, checkOut - 30), 9 * 60);
         items.push({ time: toHHMM(out), end: toHHMM(out + 30), name: "Выезд и возврат залога", kind: "service", cost: null, confidence: "none", note: `выезд до ${snap.resort.checkOut || "12:00"}; залог возвращается при выезде` });
@@ -496,6 +498,14 @@
       if (last) {
         if (!first) items.push({ time: toHHMM(Math.max(clock + 15, 14 * 60)), end: toHHMM(Math.max(clock + 15, 14 * 60) + (travel || 120)), name: "Дорога домой", kind: "transport", cost: null, confidence: "none", note: travel ? `${Math.round(travel / 6) / 10} ч` : "время в пути зависит от города" });
         if (!first) { days.push({ date: isoOf(d), label: human(d), weekday: dayKey(d), holiday: isHoliday(snap, d), season, items: sortItems(items) }); return; }
+      }
+      // после обеда: склон, если он открывается только днём (абонемент с 14:00), с прокатом
+      if (skiAfterLunch && (!last || dayTrip) && clock < 16 * 60) {
+        const ski = getOn(R.ski, d);
+        const st = Math.max(clock, toMin(openOn(ski, d)));
+        const rental = !profile.ownGear ? stay.find((a) => a.attachTo === ski.id) : null;
+        if (rental) { add(rental, st, 180, { meta: { attached: true } }); items[items.length - 1].time = toHHMM(st); items[items.length - 1].end = toHHMM(st + 20); }
+        clock = add(ski, st, null, { meta: { dayPass: true } });
       }
       // после обеда: продолжение склона по абонементу или вторая активность
       if (wantsSki && (!last || dayTrip) && clock < 16 * 60 && used.has(R.ski)) {
