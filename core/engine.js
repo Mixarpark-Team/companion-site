@@ -121,7 +121,8 @@
     for (const [i, sc] of scores) {
       const f = snap.facts[i];
       let s = sc;
-      if (topics.has(f.topic)) s *= 1.8;
+      if (topics.has(f.topic)) s = s * 1.8 + (objHits.has(f.objectId) ? 4 : 0);
+      else if (topics.size && f.topic === "Описание") s *= 0.8;
       if (f.status === "verified") s *= 1.15;
       if (/ссылк/i.test(f.topic)) s *= 0.3;
       if (!topics.size && /^(Как добраться|Охрана|Где):/.test(f.text) && f.text.length < 200) s *= 0.6;

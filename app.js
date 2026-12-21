@@ -8,6 +8,15 @@ const CFG = window.VP_CONFIG || {};
   const $ = (s) => document.querySelector(s);
   const chat = $("#chat"), input = $("#input"), micBtn = $("#micBtn"), ttsBtn = $("#ttsBtn");
   const params = new URLSearchParams(location.search);
+  // ---------- встраивание (iframe на сайте партнёра: Wowphygital, Героигор, сайт курорта) ----------
+  const EMBED = params.get("embed") === "1" || window.parent !== window;
+  const LOCK_RESORT = params.get("lock") === "1";
+  if (EMBED) document.documentElement.classList.add("embed");
+  function emit(type, data) {
+    if (window.parent === window) return;
+    // Хосту уходят только ответы и план гостя; почта, имя и токен входа не передаются.
+    try { window.parent.postMessage(Object.assign({ source: "mixarpark-companion", version: 1, type }, data || {}), "*"); } catch (e) {}
+  }
   const S = { resortId: params.get("resort") || "ergaki", state: null, server: null, tts: localStorage.getItem("vp.tts") !== "off", today: params.get("today") || null };
 
   const CHIPS = [
@@ -170,11 +179,24 @@ const CFG = window.VP_CONFIG || {};
     const tAll = performance.now() - t0;
     const badges = [via, `${Math.round(tEngine)} мс поиск`, `${Math.round(tAll)} мс всего`].join(" · ");
     say(answer, "bot", badges);
+    emit("answer", { resortId: S.resortId, question: q, answer, intent: result.intent || null });
+    if (result.plan) emit("plan", { resortId: S.resortId, plan: planSummary(result.plan) });
     if (result.plan) planCard(result.plan);
     speak(answer);
     if (result.gap) logGap(result.gap);
     if (result.plan) savePlan();
   }
+
+  function planSummary(p) {
+    return { dates: p.dates, people: p.totals && p.totals.people, total: p.totals && p.totals.total,
+      days: (p.days || []).map((d) => ({ date: d.date, items: d.items.map((i) => ({ time: i.time, end: i.end || null, name: i.name, activityId: i.activityId || null, cost: i.cost ?? null })) })) };
+  }
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || m.source !== "mixarpark-companion-host") return;
+    if (m.type === "ask" && typeof m.text === "string" && m.text.trim()) ask(m.text.trim().slice(0, 500));
+    if (m.type === "resort" && window.SNAPSHOTS && window.SNAPSHOTS[m.id]) { const sel = $("#resortSelect"); sel.value = m.id; sel.onchange(); }
+  });
 
   function logGap(gap) {
     const k = "vp.gaps." + S.resortId;
@@ -262,7 +284,9 @@ const CFG = window.VP_CONFIG || {};
     micBtn.onclick = listen;
     ttsBtn.classList.toggle("on", S.tts);
     ttsBtn.onclick = () => { S.tts = !S.tts; localStorage.setItem("vp.tts", S.tts ? "on" : "off"); ttsBtn.classList.toggle("on", S.tts); if (!S.tts) stopSpeaking(); };
+    if (LOCK_RESORT) sel.hidden = true;
     greet();
+    emit("ready", { resortId: S.resortId, resorts: Object.keys(window.SNAPSHOTS || {}) });
     probeServer();
     refreshSnapshots();
     if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});

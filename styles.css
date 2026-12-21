@@ -54,3 +54,7 @@ main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: 
 .login-card input[type=text],.login-card input[type=email]{width:100%;box-sizing:border-box;margin:8px 0;padding:12px;border:1px solid #c8d3dc;border-radius:10px;font-size:16px}
 .login-card button{width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:#14324a;color:#fff;font-size:16px}
 .login-card .consent{display:flex;gap:8px;font-size:13px;margin:6px 0;align-items:flex-start}
+
+/* режим встраивания: без шапки приложения, компактнее */
+.embed header.top { padding-top: 6px; padding-bottom: 6px; }
+.embed header.top .sub { display: none; }

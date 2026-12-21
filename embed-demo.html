@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Компаньон · пример встраивания</title>
+<style>body{font:16px/1.4 system-ui,sans-serif;margin:24px;color:#14324a}pre{background:#f3f5f7;padding:12px;border-radius:8px;overflow:auto}#log{font-size:13px;color:#555;white-space:pre-wrap}</style></head>
+<body>
+<h1>Компаньон на чужой странице</h1>
+<p>Так Компаньон встраивается в Wowphygital, Героигор или сайт курорта: одна строка кода.</p>
+<pre>&lt;script src="https://companion.mixarpark.com/embed.js" data-resort="zolotaya-dolina" data-lock="1"&gt;&lt;/script&gt;</pre>
+<p><button onclick="MixarparkCompanion.ask('Спланируй два дня с ночёвкой для пары')">Спросить из страницы</button></p>
+<script src="embed.js" data-resort="zolotaya-dolina" data-lock="1"></script>
+<h3>События от Компаньона</h3>
+<div id="log"></div>
+<script>
+["ready","answer","plan"].forEach(function(t){window.addEventListener("companion:"+t,function(e){var d=e.detail;document.getElementById("log").textContent+=t+": "+(d.answer||d.resortId||"")+(d.plan?" · план на "+d.plan.days.length+" дн., "+d.plan.total+" ₽":"")+"\n";});});
+</script>
+</body></html>
