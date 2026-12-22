@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- СГЕНЕРИРОВАНО person/tools/build-site.mjs — не править, источник person/app/index.html -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Компаньон человека · демо</title>
+<style>
+:root{--bg:#fbfaf7;--card:#fff;--ink:#1d2430;--muted:#6b7280;--line:#1d2430;--soft:#e7e3db;--peach:#fde3d3;--mint:#d9f0e6;--sky:#dbe9f7;--lav:#e7e0f7;--r:16px;font-family:Manrope,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+body{display:flex;flex-direction:column;max-width:760px;margin:0 auto}
+header{padding:14px 16px;border-bottom:1px solid var(--soft);background:var(--card);position:sticky;top:0;z-index:2}
+header b{font-size:16px}header small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.syn{display:inline-block;margin-top:6px;font-size:11px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;background:var(--peach)}
+main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:90%;padding:10px 14px;border-radius:var(--r);line-height:1.45;font-size:15px;white-space:pre-wrap;border:1px solid var(--line)}
+.m.me{align-self:flex-end;background:var(--sky);border-bottom-right-radius:4px}
+.m.bot{align-self:flex-start;background:var(--card);border-bottom-left-radius:4px}
+.meta{font-size:11px;color:var(--muted);margin-top:6px}
+.sc{align-self:stretch;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;box-shadow:4px 4px 0 var(--mint)}
+.sc h3{margin:0 0 6px;font-size:15px}.it{padding:7px 0;border-top:1px dashed var(--soft);font-size:14px}.it small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.hand{margin-top:8px;font-size:13px;background:var(--lav);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px}
+.chips button{flex:none;font:inherit;font-size:13px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+form{display:flex;gap:8px;padding:10px 16px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--soft);background:var(--card)}
+input{flex:1;font:inherit;padding:11px 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button.ic{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--mint);font-size:18px;cursor:pointer}
+button.ic.on{background:var(--peach)}
+details{font-size:12px;color:var(--muted);padding:0 16px 8px}
+pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid var(--soft);border-radius:8px;padding:8px;max-height:180px;overflow:auto}
+</style>
+</head>
+<body>
+<header><b>Компаньон человека</b><small>Знает ваших людей, цели и встречи. Отвечает по вашим данным, строит планы и задаёт вопросы, чтобы знать вас лучше.</small><span class="syn">демо на вымышленном человеке: Иван Тестов</span></header>
+<main id="log"></main>
+<div class="chips" id="chips"></div>
+<details><summary>Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
+<form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить">🎤</button><button class="ic" type="submit" title="Отправить">➤</button></form>
+<script src="person-engine.js"></script>
+<script src="demo-snapshot.js"></script>
+<script>
+(function () {
+  const E = window.PersonEngine, snap = JSON.parse(JSON.stringify(window.PERSON_SNAPSHOT));
+  const KEY = "person-demo-state-" + snap.version;
+  let state = null; const allWrites = [];
+  const log = document.getElementById("log"), q = document.getElementById("q");
+  const today = new Date().toISOString().slice(0, 10);
+  const host = window.parent !== window ? window.parent : null;
+  const emit = (type, detail) => { if (host) host.postMessage({ source: "mixarpark-companion", v: 1, type, detail }, "*"); };
+  function add(cls, text, meta) { const d = document.createElement("div"); d.className = "m " + cls; d.textContent = text; if (meta) { const m = document.createElement("div"); m.className = "meta"; m.textContent = meta; d.appendChild(m); } log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+  function card(sc) {
+    const d = document.createElement("div"); d.className = "sc";
+    const title = { week: "Неделя с людьми", goal: "Шаг к цели", connect: "Знакомства", trip: "Поездка с людьми" }[sc.kind];
+    d.innerHTML = "<h3></h3>"; d.firstChild.textContent = title;
+    const head = sc.text.split("\n")[0]; const p = document.createElement("div"); p.textContent = head; d.appendChild(p);
+    for (const it of sc.items) { const r = document.createElement("div"); r.className = "it"; r.textContent = it.title; const s = document.createElement("small"); s.textContent = "Почему вам: " + it.why + (it.discuss && it.discuss.length ? ". Обсудить: " + it.discuss.join("; ") : ""); r.appendChild(s); d.appendChild(r); }
+    if (sc.handoff) { const h = document.createElement("div"); h.className = "hand"; h.textContent = "План на курорте соберёт Компаньон курорта: «" + sc.handoff.ask + "»"; d.appendChild(h); }
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+  }
+  function speak(t) { try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "ru-RU"; const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.startsWith("ru")); if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {} }
+  function ask(text, voice) {
+    if (!text.trim()) return;
+    add("me", text);
+    const r = E.respond(snap, state, text, { today, session: "demo" }); state = r.state; const res = r.result;
+    if (res.scenario && res.scenario.items.length) { card(res.scenario); }
+    else add("bot", res.answer, [res.found === "yes" ? "по вашим данным" : res.found === "partial" ? "частично" : res.found === "no" ? "данных нет" : "", res.gap ? "вопрос, чтобы знать вас лучше" : ""].filter(Boolean).join(" · "));
+    if (res.writes.length) { allWrites.push(...res.writes); document.getElementById("writes").textContent = JSON.stringify(allWrites, null, 1); emit("companion:person:write", { writes: res.writes }); }
+    if (res.scenario) emit("companion:person:scenario", { scenario: res.scenario });
+    emit("companion:person:answer", { question: text, answer: res.answer, intent: res.intent });
+    if (voice) speak(res.speech);
+    chips(res);
+  }
+  function chips(res) {
+    const c = document.getElementById("chips"); c.innerHTML = "";
+    const list = state && state.pending ? ["да", "нет"] : state && state.awaitingGap ? ["пропусти"] : state && state.awaitingScenario ? ["люди", "цель", "отдых"] : ["Кого мне пора увидеть на этой неделе?", "Кто поможет с целью тур на Золотую долину?", "Кого с кем свести?", "Хочу на выходные покататься в Ергаки", "Когда я последний раз виделся с Павлом?", "Спроси меня", "Что ты обо мне знаешь?"];
+    for (const t of list) { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.onclick = () => ask(t, false); c.appendChild(b); }
+  }
+  document.getElementById("f").onsubmit = (e) => { e.preventDefault(); const t = q.value; q.value = ""; ask(t, false); };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.getElementById("mic");
+  if (!SR) mic.title = "Голосовой ввод в этом браузере недоступен, пишите текстом";
+  let rec = null, heard = "";
+  mic.onclick = () => {
+    if (!SR) { add("bot", "Голосовой ввод в этом браузере недоступен. Напишите текстом или откройте страницу в Chrome."); return; }
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = "ru-RU"; rec.interimResults = true; heard = "";
+    rec.onresult = (e) => { heard = Array.from(e.results).map((r) => r[0].transcript).join(" "); q.value = heard; };
+    rec.onend = () => { mic.classList.remove("on"); rec = null; const t = heard; q.value = ""; if (t) ask(t, true); };
+    mic.classList.add("on"); rec.start();
+  };
+  add("bot", E.respond(snap, null, "привет", { today }).result.answer);
+  chips({}); emit("companion:person:ready", { version: snap.version });
+  window.addEventListener("message", (e) => { const d = e.data || {}; if (d.source === "mixarpark-host" && d.type === "ask") ask(String(d.text || ""), false); });
+})();
+</script>
+</body>
+</html>
