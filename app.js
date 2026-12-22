@@ -17,7 +17,7 @@ const CFG = window.VP_CONFIG || {};
     // Хосту уходят только ответы и план гостя; почта, имя и токен входа не передаются.
     try { window.parent.postMessage(Object.assign({ source: "mixarpark-companion", version: 1, type }, data || {}), "*"); } catch (e) {}
   }
-  const S = { resortId: params.get("resort") || "ergaki", state: null, server: null, tts: localStorage.getItem("vp.tts") !== "off", today: params.get("today") || null };
+  const S = { resortId: params.get("resort") || "ergaki", state: null, server: null, tts: localStorage.getItem("vp.tts") !== "off", today: params.get("today") || null, history: [] };
 
   const CHIPS = [
     "Хочу на выходные с дочкой 12 лет покататься",
@@ -97,94 +97,280 @@ const CFG = window.VP_CONFIG || {};
 
   async function rephrase(question, result) {
     if (!(S.server && S.server.gemini) || result.intent === "injection") return null;
-    const body = { resortId: S.resortId, question, intent: result.intent, draft: result.answer, context: result.context || [], plan: result.plan ? { totals: result.plan.totals, days: result.plan.days.map((d) => ({ label: d.label, items: d.items.map((i) => [i.time, i.name, i.cost]) })), discoveries: (result.plan.discoveries || []).slice(0, 3).map((x) => x.text) } : null };
+    const body = { resortId: S.resortId, question, intent: result.intent, draft: result.answer, context: result.context || [], history: S.history.slice(-8), plan: result.plan ? { totals: result.plan.totals, days: result.plan.days.map((d) => ({ label: d.label, items: d.items.map((i) => [i.time, i.name, i.cost]) })), discoveries: (result.plan.discoveries || []).slice(0, 3).map((x) => x.text) } : null };
     if (S.server.wiki) {
-      // n8n «Wiki · Компаньон»: текст в теле text/plain, чтобы браузер не делал предварительный запрос
-      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, mode: "answer", textQuery: question, engineDraft: result.answer }) }), 9000);
+      // n8n «Wiki · Компаньон»: text для экрана и speech для голоса (рассказ с объяснением, а не чтение экрана).
+      // Тело text/plain, чтобы браузер не делал предварительный запрос.
+      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, mode: "answer", textQuery: question, engineDraft: result.answer }) }), 12000);
       if (!r.ok) return null;
       const j = await r.json();
-      S.pendingAudio = j.audioBase64 ? { b64: j.audioBase64, mime: j.audioMime || "audio/mp3" } : null;
-      return j.answerText || null;
+      if (!j.answerText || j.status === "DRAFT") return null;
+      return { text: j.answerText, speech: j.speechText || j.answerText };
     }
     const r = await withTimeout(fetch("api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), 6000);
     if (!r.ok) return null;
     const j = await r.json();
-    return j.answer || null;
+    return j.answer ? { text: j.answer, speech: j.answer } : null;
   }
 
   // ---------- голос ----------
-  let audio = null;
-  function stopSpeaking() { S.speakSeq = (S.speakSeq || 0) + 1; if (audio) { audio.pause(); audio = null; } if (window.speechSynthesis) speechSynthesis.cancel(); }
-  async function speak(text) {
-    if (!S.tts || !text) return;
-    stopSpeaking();
-    const clean = E.toSpeech(text);
-    if (S.pendingAudio) {
-      const a = S.pendingAudio; S.pendingAudio = null;
-      try { audio = new Audio(`data:${a.mime};base64,${a.b64}`); await audio.play(); return; } catch (e) { /* голос браузера */ }
-    }
-    const seq = (S.speakSeq = (S.speakSeq || 0) + 1);
-    if (S.server && S.server.wiki && CFG.serverVoice) {
-      // n8n «04 Wiki · Компаньон», режим speak: голос Gemini (WAV), повтор фразы берётся из кэша.
-      // Не дождались за 15 с или ошибка — говорит голос телефона.
-      try {
-        const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "speak", resortId: S.resortId, text: clean.slice(0, 900) }) }), 15000);
-        const j = r.ok ? await r.json() : null;
-        if (seq !== S.speakSeq) return; // гость уже спросил другое
-        if (j && j.audioBase64) { audio = new Audio(`data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`); await audio.play(); return; }
-      } catch (e) { /* голос браузера */ }
-      if (seq !== S.speakSeq) return;
-    }
-    if (S.server && S.server.tts && !S.server.wiki) {
-      try {
-        const r = await withTimeout(fetch("api/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: clean }) }), 8000);
-        if (r.ok) { audio = new Audio(URL.createObjectURL(await r.blob())); await audio.play(); return; }
-      } catch (e) { /* падаем на голос браузера */ }
-    }
-    if (window.speechSynthesis) {
-      const u = new SpeechSynthesisUtterance(clean);
+  // Озвучка: устный рассказ (speechText) режем на фразы до ~260 знаков, просим голос Gemini
+  // для всех сразу и играем по порядку, поэтому первая фраза звучит через 2–4 с, а не после
+  // синтеза всего рассказа. Нет ответа за 25 с — эту фразу говорит голос телефона.
+  const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  const player = new Audio();
+  let unlocked = false;
+  function unlockAudio() {
+    // iPhone пускает звук без нажатия только в элемент, который уже играл после нажатия гостя.
+    if (unlocked) return;
+    unlocked = true;
+    try { player.src = SILENT_WAV; player.play().catch(() => {}); } catch (e) {}
+    try { if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {}
+  }
+  let playDone = null;
+  function stopSpeaking() {
+    S.speakSeq = (S.speakSeq || 0) + 1;
+    try { player.pause(); } catch (e) {}
+    if (playDone) { const d = playDone; playDone = null; d(); }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  }
+  function splitSpeech(text) {
+    const parts = String(text).match(/[^.!?…]+[.!?…]*\s*/g) || [String(text)];
+    const out = []; let cur = "";
+    for (const p of parts) { if (cur && (cur + p).length > 260) { out.push(cur.trim()); cur = p; } else cur += p; }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function geminiVoice(text) {
+    return withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "speak", resortId: S.resortId, text: text.slice(0, 900) }) }), 25000)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.audioBase64 ? j : null)).catch(() => null);
+  }
+  function playClip(j) {
+    return new Promise((res) => {
+      playDone = res;
+      const end = () => { if (playDone === res) playDone = null; res(); };
+      player.onended = end; player.onerror = end;
+      player.src = `data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`;
+      player.play().catch(end);
+    });
+  }
+  function phoneVoice(text) {
+    return new Promise((res) => {
+      if (!window.speechSynthesis) return res();
+      const u = new SpeechSynthesisUtterance(text);
       u.lang = "ru-RU"; u.rate = 1.05;
       const ru = speechSynthesis.getVoices().find((v) => v.lang && v.lang.startsWith("ru"));
       if (ru) u.voice = ru;
+      u.onend = res; u.onerror = res;
       speechSynthesis.speak(u);
+    });
+  }
+  async function speak(text) {
+    if (!S.tts || !text) return;
+    stopSpeaking();
+    const seq = S.speakSeq;
+    const chunks = splitSpeech(E.toSpeech(text));
+    const useGemini = S.server && S.server.wiki && CFG.serverVoice;
+    const clips = useGemini ? chunks.map(geminiVoice) : [];
+    for (let i = 0; i < chunks.length; i++) {
+      const j = useGemini ? await clips[i] : null;
+      if (seq !== S.speakSeq) return; // гость перебил или спросил другое
+      if (j) await playClip(j); else await phoneVoice(chunks[i]);
+      if (seq !== S.speakSeq) return;
     }
   }
 
+  // ---------- беседа голосом ----------
+  // Нажатие на микрофон открывает беседу: приложение слушает, ждёт паузу 2,2 с после речи,
+  // отправляет запись в n8n (режим listen, распознаёт Gemini), отвечает, рассказывает и снова слушает.
+  // Пока гость молчит, беседа не закрывается: она ждёт до 2 минут тишины.
+  // Нажатие во время рассказа перебивает и даёт слово гостю; нажатие во время слушания закрывает беседу.
+  // Запись — WAV 16 кГц моно, кодируется в браузере, поэтому одинаково работает в Chrome, Safari и на iPhone.
+  const PAUSE_MS = 2200, MIN_VOICE_MS = 350, MAX_UTTER_MS = 30000, IDLE_MS = 120000;
+  const STOP_RE = /^(стоп|хватит|всё|все|пока|закончим|заканчиваем|выключись|спасибо,? (всё|все|хватит|пока))[.!]?$/i;
+  const V = { on: false, state: "off", stream: null, ctx: null, src: null, proc: null, buf: [], heard: false, voicedMs: 0, lastVoice: 0, idleSince: 0, noise: 0.004, errors: 0 };
+  const voiceLine = $("#voiceLine");
+  const PLACEHOLDER = input.placeholder;
+  const VOICE_TEXT = { listening: "Слушаю. Говорите, я дождусь паузы", recognizing: "Распознаю…", thinking: "Думаю над ответом…", speaking: "Рассказываю. Нажмите на микрофон, чтобы перебить" };
+  function setVoice(state) {
+    V.state = state;
+    micBtn.classList.toggle("rec", V.on);
+    micBtn.classList.toggle("listening", V.on && state === "listening");
+    const t = V.on ? VOICE_TEXT[state] || "" : "";
+    if (voiceLine) { voiceLine.textContent = t; voiceLine.hidden = !t; }
+    input.placeholder = t || PLACEHOLDER;
+    micBtn.title = V.on ? "Закончить беседу" : "Начать беседу голосом";
+  }
+
+  function onMic() {
+    unlockAudio();
+    if (!V.on) return convStart();
+    if (V.state === "speaking" || V.state === "thinking") { S.turn = (S.turn || 0) + 1; stopSpeaking(); return startListening(); }
+    convStop();
+  }
+
+  async function convStart() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && AC && CFG.wikiUrl)) return browserListen();
+    stopSpeaking();
+    try {
+      V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) {
+      say("Нет доступа к микрофону. Разрешите микрофон для этого сайта: значок замка слева от адреса, пункт «Микрофон». Потом нажмите на микрофон ещё раз.", "bot");
+      return;
+    }
+    V.ctx = new AC();
+    if (V.ctx.resume) await V.ctx.resume();
+    V.src = V.ctx.createMediaStreamSource(V.stream);
+    V.proc = V.ctx.createScriptProcessor(4096, 1, 1);
+    V.proc.onaudioprocess = onFrame;
+    V.src.connect(V.proc); V.proc.connect(V.ctx.destination);
+    V.on = true; V.errors = 0;
+    if (!S.voiceHint) { S.voiceHint = true; say("Беседа включена. Говорите спокойно, паузы не страшны: я отвечу, когда вы замолчите на пару секунд. Чтобы закончить, нажмите на микрофон или скажите «стоп».", "bot"); }
+    startListening();
+  }
+
+  function convStop(note) {
+    V.on = false;
+    try { V.proc && (V.proc.onaudioprocess = null, V.proc.disconnect()); } catch (e) {}
+    try { V.src && V.src.disconnect(); } catch (e) {}
+    try { V.stream && V.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { V.ctx && V.ctx.close(); } catch (e) {}
+    V.stream = V.ctx = V.src = V.proc = null; V.buf = [];
+    setVoice("off");
+    if (note) say(note, "bot");
+  }
+
+  function startListening() {
+    if (!V.on) return;
+    V.buf = []; V.heard = false; V.voicedMs = 0; V.idleSince = Date.now();
+    setVoice("listening");
+  }
+  function resumeListening() { if (V.on && V.state !== "listening") startListening(); }
+
+  function onFrame(e) {
+    const out = e.outputBuffer.getChannelData(0); out.fill(0);
+    if (!V.on || V.state !== "listening") return;
+    const x = e.inputBuffer.getChannelData(0);
+    let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+    const rms = Math.sqrt(sum / x.length);
+    const frameMs = (x.length / V.ctx.sampleRate) * 1000;
+    const now = performance.now();
+    const thr = Math.max(0.012, V.noise * 3.5);
+    if (rms > thr) { V.heard = true; V.voicedMs += frameMs; V.lastVoice = now; }
+    else if (!V.heard) V.noise = V.noise * 0.9 + rms * 0.1;
+    V.buf.push(new Float32Array(x));
+    if (!V.heard) {
+      while (V.buf.length * frameMs > 700) V.buf.shift(); // полсекунды до начала речи
+      if (Date.now() - V.idleSince > IDLE_MS) convStop("Беседа на паузе. Нажмите на микрофон, когда захотите продолжить.");
+      return;
+    }
+    if (now - V.lastVoice > PAUSE_MS || V.buf.length * frameMs > MAX_UTTER_MS) endUtterance();
+  }
+
+  async function endUtterance() {
+    const frames = V.buf, voiced = V.voicedMs, rate = V.ctx.sampleRate;
+    V.buf = [];
+    if (voiced < MIN_VOICE_MS) return startListening(); // кашель, стук, короткий шум
+    setVoice("recognizing");
+    let text = "", status = "";
+    try {
+      const b64 = toWavBase64(frames, rate, 16000);
+      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "listen", resortId: S.resortId, audioMime: "audio/wav", audioBase64: b64 }) }), 30000);
+      const j = r.ok ? await r.json() : null;
+      status = (j && j.status) || "ERROR"; text = ((j && j.text) || "").trim();
+    } catch (e) { status = "ERROR"; }
+    if (!V.on) return;
+    if (status === "HEARD" && text) {
+      V.errors = 0;
+      if (STOP_RE.test(text)) return convStop("Хорошо, заканчиваем. Нажмите на микрофон, когда захотите продолжить.");
+      await ask(text);
+      return resumeListening();
+    }
+    if (status === "ERROR") {
+      V.errors++;
+      if (V.errors >= 3) return convStop("Не получается распознать речь: сервер не отвечает. Напишите вопрос текстом, я отвечу и расскажу голосом.");
+      say("Не расслышал, повторите, пожалуйста.", "bot");
+    }
+    startListening();
+  }
+
+  function toWavBase64(frames, inRate, outRate) {
+    let n = 0; for (const f of frames) n += f.length;
+    const ratio = inRate / outRate, outLen = Math.floor(n / ratio);
+    const pcm = new Int16Array(outLen);
+    let fi = 0, off = 0, pos = 0, peak = 0.01;
+    for (const f of frames) for (let i = 0; i < f.length; i++) peak = Math.max(peak, Math.abs(f[i]));
+    const gain = Math.min(8, 0.9 / peak); // тихий голос дотягиваем до нормальной громкости
+    for (let o = 0; o < outLen; o++) {
+      const end = (o + 1) * ratio; let acc = 0, cnt = 0;
+      while (pos < end && fi < frames.length) {
+        acc += frames[fi][off]; cnt++; pos++; off++;
+        if (off >= frames[fi].length) { fi++; off = 0; }
+      }
+      const v = cnt ? (acc / cnt) * gain : 0;
+      pcm[o] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+    }
+    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, outRate, true);
+    dv.setUint32(28, outRate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    const bytes = new Uint8Array(buf); let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  // Запасной путь для браузеров без записи звука: распознавание самого браузера, одна фраза.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null;
-  function listen() {
+  function browserListen() {
     if (!SR) { input.focus(); say("Голосовой ввод в этом браузере недоступен, напишите вопрос текстом.", "bot"); return; }
     if (rec) { rec.stop(); return; }
     stopSpeaking();
     rec = new SR(); rec.lang = "ru-RU"; rec.interimResults = true; rec.maxAlternatives = 1;
     micBtn.classList.add("rec");
-    let final = "";
+    let final = "", failed = "";
     rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; input.value = t; if (e.results[e.results.length - 1].isFinal) final = t; };
-    rec.onerror = () => {};
-    rec.onend = () => { micBtn.classList.remove("rec"); rec = null; const q = (final || input.value).trim(); if (q) ask(q); };
+    rec.onerror = (e) => { failed = e.error || "error"; };
+    rec.onend = () => {
+      micBtn.classList.remove("rec"); rec = null;
+      const q = (final || input.value).trim();
+      if (q) return ask(q);
+      if (failed && failed !== "no-speech" && failed !== "aborted") say("Браузер не смог распознать речь. Напишите вопрос текстом.", "bot");
+    };
     rec.start();
   }
 
   // ---------- один ход ----------
   async function ask(q) {
     input.value = "";
+    unlockAudio();
     say(q, "me");
     const t0 = performance.now();
     const { state, result } = E.respond(snap(), S.state, q, { today: S.today || undefined });
     S.state = state;
     const tEngine = performance.now() - t0;
-    S.pendingAudio = null;
-    let answer = result.answer, via = "данные курорта";
-    try { const better = await rephrase(q, result); if (better) { answer = better; via = "Gemini по данным курорта"; } } catch (e) { /* остаёмся на ответе ядра */ }
+    const turn = (S.turn = (S.turn || 0) + 1);
+    stopSpeaking();
+    let answer = result.answer, speech = result.answer, via = "данные курорта";
+    if (V.on) setVoice("thinking");
+    try { const better = await rephrase(q, result); if (better) { answer = better.text; speech = better.speech; via = "Gemini по данным курорта"; } } catch (e) { /* остаёмся на ответе ядра */ }
+    if (turn !== S.turn) return; // гость уже задал следующий вопрос
     const tAll = performance.now() - t0;
     const badges = [via, `${Math.round(tEngine)} мс поиск`, `${Math.round(tAll)} мс всего`].join(" · ");
     say(answer, "bot", badges);
+    S.history.push({ who: "guest", text: q }, { who: "bot", text: speech });
+    if (S.history.length > 16) S.history.splice(0, S.history.length - 16);
     emit("answer", { resortId: S.resortId, question: q, answer, intent: result.intent || null });
     if (result.plan) emit("plan", { resortId: S.resortId, plan: planSummary(result.plan) });
     if (result.plan) planCard(result.plan);
-    speak(answer);
     if (result.gap) logGap(result.gap);
     if (result.plan) savePlan();
+    if (V.on) setVoice("speaking");
+    await speak(speech);
+    if (turn === S.turn) resumeListening();
   }
 
   function planSummary(p) {
@@ -278,10 +464,10 @@ const CFG = window.VP_CONFIG || {};
     for (const [id, s] of Object.entries(window.SNAPSHOTS || {})) { const o = el("option", null, s.resort.name); o.value = id; sel.appendChild(o); }
     if (!snap()) S.resortId = Object.keys(window.SNAPSHOTS)[0];
     sel.value = S.resortId;
-    sel.onchange = async () => { S.resortId = sel.value; S.state = null; chat.innerHTML = ""; greet(); if (S.token) await loadPlan(); };
+    sel.onchange = async () => { S.resortId = sel.value; S.state = null; S.history = []; chat.innerHTML = ""; greet(); if (S.token) await loadPlan(); };
     for (const c of CHIPS) { const b = el("button", null, c); b.type = "button"; b.onclick = () => ask(c); $("#chips").appendChild(b); }
     $("#form").onsubmit = (e) => { e.preventDefault(); const q = input.value.trim(); if (q) ask(q); };
-    micBtn.onclick = listen;
+    micBtn.onclick = onMic;
     ttsBtn.classList.toggle("on", S.tts);
     ttsBtn.onclick = () => { S.tts = !S.tts; localStorage.setItem("vp.tts", S.tts ? "on" : "off"); ttsBtn.classList.toggle("on", S.tts); if (!S.tts) stopSpeaking(); };
     if (LOCK_RESORT) sel.hidden = true;
