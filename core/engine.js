@@ -82,6 +82,9 @@
     [/говорят|отзыв|хвалят|ругают|оценк/, ["Что говорят гости", "Оценки гостей", "Отзывы (подробно)", "Отзывы (из карточки)"]],
     [/номер|комнат|мест[ао]? в номере/, ["Номера", "Варианты и выбор"]],
     [/маршрут|поход|тропа|озеро/, ["Маршруты", "Описание"]],
+    [/сезон|открыва|открыти|закрыва|закрыти|до какого числа/, ["Сезон"]],
+    [/инструктор|школ[аеуы]|научит|обучен|занятие/, ["Инструктор"]],
+    [/праздни/, ["Праздничные цены"]],
   ];
 
   const SYNONYMS = [
@@ -192,6 +195,8 @@
       const after = t.slice(nas.index + nas[0].length, nas.index + nas[0].length + 40);
       nasTotal = !/(и|плюс|\+)\s*(дет|ребен|доч|сын|малыш)/.test(after);
     }
+    // гость говорит о себе одном: «я новичок», «хочу один»
+    if (adults == null && !p.adults && /(^|[^а-яё])(я|один|одна)(?![а-яё])/.test(t) && !/(мы|нас|вдвоем|вдвоём|с (доч|сын|жен|муж|друз|друг|подруг|ребен|дет|семь|мам|пап|парн|девуш))/.test(t) && /(^|[^а-яё])я(?![а-яё])|еду один|еду одна|соло/.test(t)) adults = 1;
     // компания: «две девушки и два парня», «трое друзей»
     if (adults == null) {
       const COUNTW = { один: 1, одна: 1, одного: 1, одну: 1, два: 2, две: 2, двое: 2, двух: 2, три: 3, трое: 3, трех: 3, четыре: 4, четверо: 4, пять: 5, пятеро: 5, шесть: 6, шестеро: 6 };
@@ -213,7 +218,7 @@
     // длительность
     const dm = t.match(/на\s+(\d|один|одну|два|две|три)\s*(?:дн|день|сут)/) || t.match(/(\d|два|три)\s*(?:дня|дней)/);
     if (dm) p.days = Math.min(3, Math.max(1, NUMWORDS[dm[1]] || +dm[1] || 1));
-    if (/на день|на один день|одним днем|однодневн/.test(t)) p.days = 1;
+    if (/на день|на один день|(^|[^а-яё])один день|одним днем|однодневн/.test(t)) p.days = 1;
     if (/выходн/.test(t)) { p.dayType = "weekend"; if (!dm) p.days = p.days || 2; }
     if (/будн|будний|в будни|среди недели/.test(t)) p.dayType = "weekday";
 
@@ -256,6 +261,8 @@
     if (/экстрим|снегоход|приключ|сплав|адреналин/.test(t)) addI("adventure");
     if (/своё снаряжение|свое снаряжение|свои лыжи|свой сноуборд|со своим/.test(t)) p.ownGear = true;
     if (/без проката/.test(t)) p.ownGear = true;
+    if (/новичк|впервые|первый раз на (лыж|сноуборд|склон)|не (умею|умеем|умеет|катаюсь|катаемся|катается)|научит|поучит|учиться кататься|с инструктор/.test(t)) p.beginner = true;
+    if (/(без|не нужен|не надо)\s+инструктор|(умеем|умею|умеет) кататься|опытн/.test(t)) p.beginner = false;
 
     // откуда
     const cm = t.match(/из\s+([а-я-]{3,})/);
@@ -291,7 +298,7 @@
     if (hasPlan && Object.keys(parseTweak(t)).length && !/\?$/.test(t) && !/^что такое/.test(t)) return "tweak";
     const question = /^(где|что|как|сколько|можно ли|есть ли|во сколько|до скольки|когда|какой|какая|какие)(?![а-яё])/.test(t) || /можно ли|есть ли/.test(t);
     if (/(спланир|собери|составь|план поездки|план на)/.test(t)) return "plan";
-    if (!question && /(поездк|план|маршрут на|на выходные|на \S+ (дн|день)|приехать|поехать|едем|едет|хочу (на|в) |хотим|покатат|отдохн)/.test(t)) return "plan";
+    if (!question && /(поездк|план|маршрут на|на выходные|на \S+ (дн|день)|(один|одного|два|два|три|пару) (дн|день)|научиться катат|приехать|поехать|едем|едет|хочу (на|в) |хотим|покатат|отдохн)/.test(t)) return "plan";
     if (state && state.awaiting === "profile") return "plan";
     if (/^(да|давай|собери|ок|окей|хорошо|конечно)(?![а-яё])/.test(t) && state && state.offerPlan) return "plan";
     return "fact";
@@ -424,6 +431,7 @@
     const dates = opts.dates || chooseDates(snap, profile, today);
     const ppl = people(profile);
     const used = new Set();
+    let lessonDone = false;
     const tweak = opts.tweak || {};
     const banned = new Set(opts.banned || []);
     const stay = snap.activities.filter((a) => a.stage === "stay" && !banned.has(a.id) && fitsGroup(a, profile));
@@ -464,6 +472,19 @@
         used.add(a.id); if (a.kind !== "food") usedToday.add(a.id);
         return st + du;
       };
+      // занятие с инструктором: в первый день катания, новичкам и детям с допустимого возраста
+      const addLesson = (ski, st) => {
+        if (lessonDone) return;
+        const lesson = stay.find((a) => a.kind === "lesson" && (!a.lessonFor || a.lessonFor === ski.id));
+        if (!lesson) return;
+        const okAge = (x) => x.age == null || x.age >= (lesson.lessonAgeMin || 0);
+        const who = profile.beginner ? ppl.filter((x) => !x.child || okAge(x)) : ppl.filter((x) => x.child && okAge(x));
+        if (!who.length || profile.beginner === false && !who.some((x) => x.child)) return;
+        add(lesson, st, lesson.durationMin || 60, { people: who, meta: { attached: true } });
+        const it = items[items.length - 1];
+        if (it && lesson.bookingNote) it.note = [it.note, lesson.bookingNote].filter(Boolean).join("; ");
+        lessonDone = true;
+      };
       // интересы не названы (или только «дети»): зимой на горнолыжном курорте катание — по умолчанию
       const implicitSki = R.ski && !profile.interests.some((i) => i !== "kids");
       const wantsSki = (profile.interests.includes("ski") || implicitSki) && season === "winter" && !tweak.planB;
@@ -478,6 +499,7 @@
           const st = Math.max(clock, toMin(openOn(ski, d)) || clock);
           if (rental) add(rental, st, Math.min(skiDur, 480), { meta: { attached: true } });
           if (rental) items[items.length - 1].time = toHHMM(st), items[items.length - 1].end = toHHMM(st + 20);
+          addLesson(ski, st + (rental ? 20 : 0));
           clock = add(ski, st, Math.min(skiDur, morningEnd - st), { meta: { dayPass: true, sessionMin: skiDur } });
         } else {
           const main = pick(d, (a) => ["kids", "wellness", "activity"].includes(a.kind) && !(a.interests || []).includes("party") && !(a.weatherDependent && tweak.planB));
@@ -506,6 +528,7 @@
         const st = Math.max(clock, toMin(openOn(ski, d)));
         const rental = !profile.ownGear ? stay.find((a) => a.attachTo === ski.id) : null;
         if (rental) { add(rental, st, 180, { meta: { attached: true } }); items[items.length - 1].time = toHHMM(st); items[items.length - 1].end = toHHMM(st + 20); }
+        addLesson(ski, st + (rental ? 20 : 0));
         clock = add(ski, st, null, { meta: { dayPass: true } });
       }
       // после обеда: продолжение склона по абонементу или вторая активность
