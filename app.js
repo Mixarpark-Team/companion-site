@@ -69,7 +69,6 @@ const CFG = window.VP_CONFIG || {};
     chat.appendChild(el("div", "divider", "Продолжаем разговор" + (when ? " от " + when : ""))); scroll();
     return true;
   }
-  const CLEAR_RE = /^(пожалуйста,?\s+)?(очисти|очистить|сотри|стереть|удали|удалить|забудь|начн[её]м заново|начать заново|новый разговор)(\s+(весь|наш|этот|всю))?(\s+(разговор|диалог|историю|переписку|чат))?[.!]?$/i;
   function clearChat(silent) {
     try { localStorage.removeItem(chatKey()); } catch (e) {}
     LOG = []; S.state = null; S.history = []; stopSpeaking();
@@ -233,13 +232,20 @@ const CFG = window.VP_CONFIG || {};
   const STOP_RE = /^(стоп|хватит|всё|все|пока|закончим|заканчиваем|выключись|спасибо,? (всё|все|хватит|пока))[.!]?$/i;
   // Голосовые команды: «пауза», «стоп», «очистить», «начать». Пока Компаньон рассказывает, микрофон
   // слушает только команды (короткие фразы), остальное считается эхом динамика и не обрабатывается.
-  const CMD = [
-    ["pause", /^(пауза|поставь на паузу|подожди|погоди|постой|секунду|минуту|стой)[.!]?$/i],
-    ["stop", STOP_RE],
-    ["clear", /^(очисти(ть)?|сотри|начн[её]м заново|начать заново|новый разговор)([\s,]+(весь|наш|этот|всю))?([\s,]+(разговор|диалог|историю|переписку|чат))?[.!]?$/i],
-    ["start", /^(начать|начни|начинай|продолжай|продолжить|продолжим|поехали|старт|дальше|слушай)[.!]?$/i],
-  ];
-  const commandOf = (t) => { const x = String(t).trim().toLowerCase().replace(/ё/g, "е").replace(/[«»"]/g, ""); for (const [k, re] of CMD) if (re.test(x)) return k; return null; };
+  // Команды узнаём по корням слов, а не по точной фразе: «почисти беседу», «удали переписку», «замолчи».
+  // Только короткие фразы (до 5 слов), чтобы вопрос вроде «стоп, а где поесть?» не стал командой.
+  function commandOf(t) {
+    const x = String(t).toLowerCase().replace(/ё/g, "е").replace(/[«»"!?.,…]/g, " ").replace(/\s+/g, " ").trim();
+    if (!x || x.split(" ").length > 5) return null;
+    const has = (re) => re.test(x);
+    const OBJ = /(разговор|бесед|диалог|истори|переписк|чат|сообщени)/;
+    if (has(/(^| )(о|по|при)?чист|(^| )(сотр|стер|удал|сброс|обнул|забуд)/) && (has(OBJ) || x.split(" ").length <= 2)) return "clear";
+    if (has(/(начн[е]?м|начать|начни|давай|начинаем) (сначала|заново|с чистого)/) || has(/^нов(ый|ая) (разговор|беседа|диалог|чат)/)) return "clear";
+    if (has(/^(стоп|хватит|все|пока|до свидания|отбой)( |$)|(законч|заканч|заверш|выключ|отключ)/) && !has(OBJ)) return "stop";
+    if (has(/(пауз|подожд|погод|постой|останов|замолч|помолч|тише|секунд|минут|стой)/)) return "pause";
+    if (has(/(^| )(начать|начни|начинай|начинаем|поехали|дальше|слушай|я тут|я здесь|вернись|снова)( |$)|продолж/)) return "start";
+    return null;
+  }
   const V = { on: false, state: "off", paused: false, busy: false, stream: null, ctx: null, src: null, proc: null, buf: [], heard: false, voicedMs: 0, lastVoice: 0, idleSince: 0, noise: 0.004, errors: 0 };
   const voiceLine = $("#voiceLine");
   const PLACEHOLDER = input.placeholder;
@@ -420,7 +426,7 @@ const CFG = window.VP_CONFIG || {};
     const tcmd = commandOf(q);
     if (tcmd === "pause" || tcmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); if (tcmd === "stop" && V.on) convStop(); else if (V.on) { V.paused = true; startListening(); } return; }
     if (tcmd === "start" && V.on) { V.paused = false; startListening(); return; }
-    if (CLEAR_RE.test(q.trim()) && /(очист|сотри|удали|забудь|заново|новый)/i.test(q) && /(разговор|диалог|истори|переписк|чат|заново|новый)/i.test(q)) { clearChat(); return; }
+    if (tcmd === "clear") { clearChat(); if (V.on) startListening(); return; }
     say(q, "me");
     const t0 = performance.now();
     const { state, result } = E.respond(snap(), S.state, q, { today: S.today || undefined });
