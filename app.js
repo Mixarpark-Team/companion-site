@@ -33,13 +33,55 @@ const CFG = window.VP_CONFIG || {};
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function scroll() { chat.scrollTop = chat.scrollHeight; }
 
-  function say(text, who, meta) {
+  function say(text, who, meta, restoring) {
     const m = el("div", "msg " + who, text);
     if (meta) m.appendChild(el("div", "meta", meta));
-    chat.appendChild(m); scroll(); return m;
+    chat.appendChild(m); scroll();
+    if (!restoring) logPush({ who, text, meta: meta || null });
+    return m;
   }
 
-  function planCard(plan) {
+  // ---------- память разговора ----------
+  // Разговор хранится только на этом устройстве (localStorage), отдельно для каждого гостя и курорта.
+  // На сервер он не уходит. Стирается по кнопке «Очистить» или по словам «очисти разговор».
+  const LOG_MAX = 80, LOG_PLANS = 3;
+  let LOG = [];
+  const chatKey = () => "vp.chat." + ((S.guest && (S.guest.id || S.guest.email)) || "anon") + "." + S.resortId;
+  function logSave() {
+    let plans = 0;
+    for (let i = LOG.length - 1; i >= 0; i--) if (LOG[i].plan && ++plans > LOG_PLANS) LOG.splice(i, 1);
+    if (LOG.length > LOG_MAX) LOG = LOG.slice(-LOG_MAX);
+    const rec = { v: 1, savedAt: new Date().toISOString(), log: LOG, state: S.state, history: S.history.slice(-16) };
+    try { localStorage.setItem(chatKey(), JSON.stringify(rec)); }
+    catch (e) { LOG = LOG.filter((x) => !x.plan).slice(-40); try { localStorage.setItem(chatKey(), JSON.stringify({ ...rec, log: LOG })); } catch (e2) {} }
+  }
+  function logPush(entry) { LOG.push(entry); logSave(); }
+  function restoreChat() {
+    let rec = null;
+    try { rec = JSON.parse(localStorage.getItem(chatKey()) || "null"); } catch (e) {}
+    LOG = [];
+    if (!rec || !Array.isArray(rec.log) || !rec.log.length) return false;
+    LOG = rec.log;
+    for (const x of LOG) { if (x.plan) planCard(x.plan, true); else say(x.text, x.who, x.meta, true); }
+    if (rec.state) S.state = rec.state;
+    S.history = Array.isArray(rec.history) ? rec.history : [];
+    const when = rec.savedAt ? new Date(rec.savedAt).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
+    chat.appendChild(el("div", "divider", "Продолжаем разговор" + (when ? " от " + when : ""))); scroll();
+    return true;
+  }
+  const CLEAR_RE = /^(пожалуйста,?\s+)?(очисти|очистить|сотри|стереть|удали|удалить|забудь|начн[её]м заново|начать заново|новый разговор)(\s+(весь|наш|этот|всю))?(\s+(разговор|диалог|историю|переписку|чат))?[.!]?$/i;
+  function clearChat(silent) {
+    try { localStorage.removeItem(chatKey()); } catch (e) {}
+    LOG = []; S.state = null; S.history = []; stopSpeaking();
+    chat.innerHTML = "";
+    if (S.token && CFG.gasUrl) gas({ action: "planSave", token: S.token, resortId: S.resortId, state: null }).catch(() => {});
+    greet();
+    if (!silent) say("Разговор очищен. На этом устройстве он больше не хранится.", "bot");
+    LOG = [];
+    try { localStorage.removeItem(chatKey()); } catch (e) {}
+  }
+
+  function planCard(plan, restoring) {
     const card = el("div", "plan");
     card.appendChild(el("h3", null, `План: ${plan.days.length === 1 ? "1 день" : plan.days.length + " дня"}, ${plan.totals.people} чел.`));
     for (const d of plan.days) {
@@ -78,6 +120,7 @@ const CFG = window.VP_CONFIG || {};
       card.appendChild(disc);
     }
     chat.appendChild(card); scroll();
+    if (!restoring) logPush({ plan });
   }
 
   // ---------- сервер (необязателен) ----------
@@ -347,6 +390,7 @@ const CFG = window.VP_CONFIG || {};
   async function ask(q) {
     input.value = "";
     unlockAudio();
+    if (CLEAR_RE.test(q.trim()) && /(очист|сотри|удали|забудь|заново|новый)/i.test(q) && /(разговор|диалог|истори|переписк|чат|заново|новый)/i.test(q)) { clearChat(); return; }
     say(q, "me");
     const t0 = performance.now();
     const { state, result } = E.respond(snap(), S.state, q, { today: S.today || undefined });
@@ -368,6 +412,7 @@ const CFG = window.VP_CONFIG || {};
     if (result.plan) planCard(result.plan);
     if (result.gap) logGap(result.gap);
     if (result.plan) savePlan();
+    logSave();
     if (V.on) setVoice("speaking");
     await speak(speech);
     if (turn === S.turn) resumeListening();
@@ -494,14 +539,15 @@ const CFG = window.VP_CONFIG || {};
     for (const [id, s] of Object.entries(window.SNAPSHOTS || {})) { const o = el("option", null, s.resort.name); o.value = id; sel.appendChild(o); }
     if (!snap()) S.resortId = Object.keys(window.SNAPSHOTS)[0];
     sel.value = S.resortId;
-    sel.onchange = async () => { S.resortId = sel.value; S.state = null; S.history = []; chat.innerHTML = ""; greet(); if (S.token) await loadPlan(); };
+    sel.onchange = async () => { S.resortId = sel.value; S.state = null; S.history = []; chat.innerHTML = ""; if (!restoreChat()) { greet(); if (S.token) await loadPlan(); } };
     for (const c of CHIPS) { const b = el("button", null, c); b.type = "button"; b.onclick = () => ask(c); $("#chips").appendChild(b); }
     $("#form").onsubmit = (e) => { e.preventDefault(); const q = input.value.trim(); if (q) ask(q); };
     micBtn.onclick = onMic;
     ttsBtn.classList.toggle("on", S.tts);
     ttsBtn.onclick = () => { S.tts = !S.tts; localStorage.setItem("vp.tts", S.tts ? "on" : "off"); ttsBtn.classList.toggle("on", S.tts); if (!S.tts) stopSpeaking(); };
     if (LOCK_RESORT) sel.hidden = true;
-    greet();
+    const clr = $("#clearBtn"); if (clr) clr.onclick = () => { if (confirm("Очистить разговор на этом устройстве?")) clearChat(); };
+    if (!restoreChat()) greet();
     emit("ready", { resortId: S.resortId, resorts: Object.keys(window.SNAPSHOTS || {}) });
     probeServer();
     refreshSnapshots();
