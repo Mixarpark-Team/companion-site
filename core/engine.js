@@ -60,6 +60,19 @@
     for (const [t, list] of Object.entries(snap.index.factTokens || {})) idf[t] = Math.log(1 + N / list.length);
     // роли активностей: какие объекты курорта играют «склон», «кафе», «баню»… (resort.roles важнее догадок по типу)
     const stayActs = snap.activities.filter((a) => a.stage === "stay");
+    // у части курортов активности без тегов интересов: выводим их из типа и названия, чтобы сценарий мог опираться на интересы гостя
+    for (const a of stayActs) {
+      if (a.interests && a.interests.length) continue;
+      const n = String(a.name || "").toLowerCase(), tags = [];
+      if (a.kind === "food") { tags.push("food"); if (/семейн|детск/.test(n)) tags.push("kids"); }
+      if (a.kind === "ski" || a.kind === "rental") tags.push("ski");
+      if (a.kind === "kids" || /детск/.test(n)) tags.push("kids");
+      if (a.kind === "wellness") { tags.push("relax"); if (/бан/.test(n)) tags.push("banya"); }
+      if (a.kind !== "food" && /вин|бар(?![а-я])|казино|караоке|дискотек|кальян|вечеринк/.test(n)) tags.push("party");
+      if (/квадро|снегоход|верёвоч|веревоч|вейк|троллей над|сплав/.test(n)) tags.push("adventure");
+      if (/тропа|рыбалк|пляж|велопарк|озер/.test(n)) tags.push("nature");
+      if (tags.length) a.interests = [...new Set(tags)];
+    }
     const byKind = (k, re) => stayActs.find((a) => a.kind === k && (!re || re.test(a.name)));
     const foods = stayActs.filter((a) => a.kind === "food" && a.price != null).sort((a, b) => a.price - b.price);
     const guess = {
@@ -165,7 +178,7 @@
   }
 
   // ---------- разбор запроса гостя ----------
-  function parseProfile(text, prev, today) {
+  function parseProfile(text, prev, today, expect) {
     const t = norm(text);
     const p = Object.assign({ adults: null, kids: [], days: null, startDate: null, dayType: null, budget: null, interests: [], fromCity: null, ownGear: false, pace: "normal" }, prev || {});
     p.kids = (p.kids || []).slice(); p.interests = (p.interests || []).slice();
@@ -196,7 +209,7 @@
       nasTotal = !/(и|плюс|\+)\s*(дет|ребен|доч|сын|малыш)/.test(after);
     }
     // гость говорит о себе одном: «я новичок», «хочу один»
-    if (adults == null && !p.adults && /(^|[^а-яё])(я|один|одна)(?![а-яё])/.test(t) && !/(мы|нас|вдвоем|вдвоём|с (доч|сын|жен|муж|друз|друг|подруг|ребен|дет|семь|мам|пап|парн|девуш))/.test(t) && /(^|[^а-яё])я(?![а-яё])|еду один|еду одна|соло/.test(t)) adults = 1;
+    if (adults == null && (!p.adults || p.adultsAssumed) && /(^|[^а-яё])(я|один|одна)(?![а-яё])/.test(t) && !/(мы|нас|вдвоем|вдвоём|с (доч|сын|жен|муж|друз|друг|подруг|ребен|дет|семь|мам|пап|парн|девуш))/.test(t) && /(^|[^а-яё])я(?![а-яё])|еду один|еду одна|соло/.test(t)) adults = 1;
     // компания: «две девушки и два парня», «трое друзей»
     if (adults == null) {
       const COUNTW = { один: 1, одна: 1, одного: 1, одну: 1, два: 2, две: 2, двое: 2, двух: 2, три: 3, трое: 3, трех: 3, четыре: 4, четверо: 4, пять: 5, пятеро: 5, шесть: 6, шестеро: 6 };
@@ -210,14 +223,22 @@
     if (adults != null) {
       const total = (nAd && /человек|чел(?![а-яё])/.test(nAd[0])) || /вдвоем|втроем|вчетвером/.test(t) || nasTotal;
       if (total && p.kids.length) adults = Math.max(1, adults - p.kids.length);
-      p.adults = adults;
+      p.adults = adults; p.adultsAssumed = false;
     }
     if (p.adults == null && p.kids.length && /(?<![а-яё])(семь[еяюи]\w*|всей семь)/.test(t) && !/(?<![а-яё])(одна|один|сама|сам|мама|папа)(?![а-яё])/.test(t)) p.adults = 2;
-    if (p.adults == null && (p.kids.length || /поездк|план|на \S+ дн|выходн|ночев/.test(t))) p.adults = p.kids.length ? 1 : 2;
+    if (p.adults == null && (p.kids.length || /поездк|план|на \S+ дн|выходн|ночев/.test(t))) { p.adults = p.kids.length ? 1 : 2; p.adultsAssumed = !p.kids.length; }
 
     // длительность
     const dm = t.match(/на\s+(\d|один|одну|два|две|три)\s*(?:дн|день|сут)/) || t.match(/(\d|два|три)\s*(?:дня|дней)/);
     if (dm) p.days = Math.min(3, Math.max(1, NUMWORDS[dm[1]] || +dm[1] || 1));
+    const DW = { 1: 1, 2: 2, 3: 3, один: 1, одну: 1, два: 2, две: 2, пару: 2, три: 3 };
+    if (!dm) {
+      const onN = t.match(/на\s+(1|2|3|два|две|три|пару)(?![а-яё\d])(?!\s*(человек|чел|взросл|персон|гост))/);
+      const bare = expect === "days" && t.match(/(?<![а-яё\d])(1|2|3|один|одну|два|две|три|пару)(?![а-яё\d])/);
+      const m2 = onN || bare;
+      if (m2) p.days = DW[m2[1]];
+      if (/недел|подольше|максимум/.test(t) && expect === "days") p.days = 3;
+    }
     if (/на день|на один день|(^|[^а-яё])один день|одним днем|однодневн/.test(t)) p.days = 1;
     if (/выходн/.test(t)) { p.dayType = "weekend"; if (!dm) p.days = p.days || 2; }
     if (/будн|будний|в будни|среди недели/.test(t)) p.dayType = "weekday";
@@ -257,7 +278,18 @@
     if (/отдохн|восстанов|расслаб|спа(?![а-яё])|spa|бассейн|релакс|перезагруз/.test(t)) addI("relax");
     if (p.kids.length || (/детск|ребен|дет[ие]й/.test(t) && !/без (дет|ребен)/.test(t))) addI("kids");
     if (/поход|природ|тропа|озер|гуля|прогулк|пешк/.test(t)) addI("nature");
-    if (/вечеринк|караоке|потусит|дискотек|отметит|праздновать|день рождения/.test(t)) addI("party");
+    if (/вечеринк|караоке|потусит|по ?тусит|тусов|туса|дискотек|отметит|праздновать|день рождения|веселит|вечерн\w* программ/.test(t)) addI("party");
+    if (/вкусно (по)?есть|поесть вкусно|вкусн\w* (еда|кухн)|гастро|кухн|гурман|ресторан|вин[оау](?![а-яё])|винн|выпить|бокал/.test(t)) addI("food");
+    if (/вин[оау](?![а-яё])|винн|бокал/.test(t)) p.wine = true;
+    if (/выспат|хорош\w* сон|крепк\w* сон|(?<![а-яё])сон(?![а-яё])|спать/.test(t)) { p.sleep = true; addI("relax"); }
+    if (/активн\w* спортсмен|спортсмен|много катаюсь|хорошо катаюсь|катаюсь (давно|много|уверенно)|опытн|упор\w* (на )?(активн\w* )?катан|активн\w* катан|накататься|откатать/.test(t)) { p.skiLevel = "strong"; addI("ski"); if (p.beginner == null) p.beginner = false; }
+    const ageM = t.match(/мне\s+(\d{2})(?:\s*(?:год|лет))?/);
+    if (ageM && +ageM[1] >= 18 && +ageM[1] < 100) p.age = +ageM[1];
+    // слова гостя о себе: на них сценарий ссылается, когда объясняет, почему так
+    if (/(мне \d|люблю|нравит|хочу|хотим|упор|главное|предпочит|спортсмен|катаюсь|отдыхаю|вкусно|вин|потусит|тусит|выспат|сон|один|одна|вдвоем|с жен|с муж|с дет|с друз)/.test(t) && !/\?\s*$/.test(text)) {
+      const said = String(text).replace(/\s+/g, " ").replace(/\b(э-э|м-м|ну|э)\b,?\s*/gi, "").trim().slice(0, 220);
+      p.said = [...(p.said || []).filter((x) => x !== said), said].slice(-5);
+    }
     if (/экстрим|снегоход|приключ|сплав|адреналин/.test(t)) addI("adventure");
     if (/своё снаряжение|свое снаряжение|свои лыжи|свой сноуборд|со своим/.test(t)) p.ownGear = true;
     if (/без проката/.test(t)) p.ownGear = true;
@@ -286,6 +318,7 @@
     return tw;
   }
 
+  const SCEN_RE = /(сценари|предлож\w* (мне |нам )?(что|чем|как|тот|такой|какой|вариант|программ|сценар|отдых|день|поездк)|что (мне |нам )?(предложишь|посоветуешь|делать)|посоветуй|подбери (мне |нам )?(отдых|программ|план|что)|чем (мне |нам )?заняться|как (мне |нам )?(лучше )?провести|распиши|программ\w* (на|отдыха|для))/;
   function detectIntent(text, state) {
     const t = norm(text).trim();
     if (!t) return "empty";
@@ -298,6 +331,10 @@
     if (hasPlan && Object.keys(parseTweak(t)).length && !/\?$/.test(t) && !/^что такое/.test(t)) return "tweak";
     const question = /^(где|что|как|сколько|можно ли|есть ли|во сколько|до скольки|когда|какой|какая|какие)(?![а-яё])/.test(t) || /можно ли|есть ли/.test(t);
     if (/(спланир|собери|составь|план поездки|план на)/.test(t)) return "plan";
+    // просьба о сценарии — всегда сценарий, а не поиск фактов
+    if (SCEN_RE.test(t)) return "plan";
+    // гость рассказывает о себе — уточняем сценарий
+    if (!question && !/\?\s*$/.test(t) && /(мне \d{2}|я (один|одна)|буду (один|одна)|еду (один|одна)|поеду (один|одна)|(?<![а-яё])(люблю|нравится|предпочитаю|не люблю)(?![а-яё])|спортсмен|много катаюсь|с (женой|мужем|детьми|друзьями|девушкой|парнем)|нас (двое|трое|четверо|\d))/.test(t)) return "plan";
     if (!question && /(поездк|план|маршрут на|на выходные|на \S+ (дн|день)|(один|одного|два|два|три|пару) (дн|день)|научиться катат|приехать|поехать|едем|едет|хочу (на|в) |хотим|покатат|отдохн)/.test(t)) return "plan";
     // во время наводящих вопросов вопрос гостя о курорте — это вопрос, а не ответ
     if (state && state.awaiting === "profile" && (state.engageAsked || []).length && (question || /\?\s*$/.test(t)) && !/(доехать|добраться|ехать|дорог)/.test(t)) return "fact";
@@ -408,6 +445,7 @@
     if ((a.interests || []).includes("ski") && !profile.interests.includes("ski")) s -= 4;
     if ((a.interests || []).includes("adventure") && !profile.interests.includes("adventure")) s -= 1;
     if (used.has(a.id)) s -= 2.5;
+    if ((a.interests || []).includes("kids") && !(profile.kids || []).length && a.kind === "food") s -= 1;
     return s;
   }
 
@@ -502,7 +540,9 @@
           if (rental) add(rental, st, Math.min(skiDur, 480), { meta: { attached: true } });
           if (rental) items[items.length - 1].time = toHHMM(st), items[items.length - 1].end = toHHMM(st + 20);
           addLesson(ski, st + (rental ? 20 : 0));
-          clock = add(ski, st, Math.min(skiDur, morningEnd - st), { meta: { dayPass: true, sessionMin: skiDur } });
+          // склон открывается к полудню: катаемся хотя бы 2,5 часа до обеда, обед сдвигается
+          const mEnd = last ? morningEnd : Math.max(morningEnd, st + 150);
+          clock = add(ski, st, Math.min(skiDur, mEnd - st), { meta: { dayPass: true, sessionMin: skiDur } });
         } else {
           const main = pick(d, (a) => ["kids", "wellness", "activity"].includes(a.kind) && !(a.interests || []).includes("party") && !(a.weatherDependent && tweak.planB));
           clock = add(main, clock, main && main.durationMin || 120, { until: skiLate ? Math.min(morningEnd, toMin(openOn(getOn(R.ski, d), d)) - 75) : morningEnd });
@@ -517,7 +557,8 @@
       // обед
       if (!(last && clock >= 14 * 60)) {
         const lunchAt = Math.max(clock, 13 * 60);
-        const lunch = getOn(R.cafe, d) || pick(d, (a) => a.kind === "food");
+        const foodie = profile.interests.includes("food");
+        const lunch = (foodie && di > 0 && pick(d, (a) => a.kind === "food" && !used.has(a.id))) || getOn(R.cafe, d) || pick(d, (a) => a.kind === "food");
         clock = add(lunch, lunchAt, 60, { meta: { meal: "обед" } });
       }
       if (last) {
@@ -534,7 +575,7 @@
         clock = add(ski, st, null, { meta: { dayPass: true } });
       }
       // после обеда: продолжение склона по абонементу или вторая активность
-      if (wantsSki && (!last || dayTrip) && clock < 16 * 60 && used.has(R.ski)) {
+      if (wantsSki && (!last || dayTrip) && clock < 16 * 60 && used.has(R.ski) && getOn(R.ski, d) && items.some((i) => i.activityId === R.ski)) {
         const ski = getOn(R.ski, d);
         items.push({ time: toHHMM(clock), end: toHHMM(Math.min(17 * 60, clock + 150)), activityId: ski.id, name: ski.name + " (после обеда)", kind: "ski", cost: 0, confidence: "site", note: "входит в дневной абонемент" });
         clock = Math.min(17 * 60, clock + 150);
@@ -574,11 +615,16 @@
           return;
         }
         // ужин
-        const dinner = (tweak.cheaper || (profile.budget && profile.budget / Math.max(1, ppl.length) < 8000)) ? (getOn(R.cafe, d) || pick(d, (a) => a.kind === "food")) : (getOn(R.restaurant, d) || getOn(R.cafe, d) || pick(d, (a) => a.kind === "food"));
-        clock = add(dinner, Math.max(clock + 15, 19 * 60 + 30), 75, { meta: { meal: "ужин" } });
+        const foodieDinner = profile.interests.includes("food") && (di > 0 || !(profile.kids || []).length) ? ((getOn(R.restaurant, d) && !used.has(R.restaurant) && getOn(R.restaurant, d)) || pick(d, (a) => a.kind === "food" && !used.has(a.id))) : null;
+        const dinner = foodieDinner || ((tweak.cheaper || (profile.budget && profile.budget / Math.max(1, ppl.length) < 8000)) ? (getOn(R.cafe, d) || pick(d, (a) => a.kind === "food")) : (getOn(R.restaurant, d) || getOn(R.cafe, d) || pick(d, (a) => a.kind === "food")));
+        const sameAsLunch = dinner && items.some((i) => i.meal === "обед" && i.activityId === dinner.id);
+        const dinner2 = sameAsLunch ? (pick(d, (a) => a.kind === "food" && !items.some((i) => i.activityId === a.id)) || dinner) : dinner;
+        clock = add(dinner2, Math.max(clock + 15, 19 * 60 + 30), 75, { meta: { meal: "ужин" } });
         // вечер для взрослых
         if (profile.interests.includes("party")) {
-          const ev = pick(d, (a) => (a.interests || []).includes("party"));
+          // вечерняя программа: одна на поездку на каждое место; групповой тариф от 10 000 ₽ для одного-двух гостей не ставим
+          const groupPricey = (a) => ppl.length <= 2 && (a.priceRules || []).some((r) => r.per === "group" && r.amount >= 10000);
+          const ev = pick(d, (a) => (a.interests || []).includes("party") && !used.has(a.id) && !groupPricey(a));
           if (ev) add(ev, Math.max(clock + 15, toMin(openOn(ev, d)) || 21 * 60), 90, { people: ppl.filter((x) => !x.child) });
         }
       }
@@ -604,6 +650,10 @@
       people: ppl.length,
     };
     if (tweak.planB) warnings.push("Это вариант на день, когда подъёмник стоит из-за мороза или ветра.");
+    if (profile.interests.includes("party") && !days.some((d) => d.items.some((i) => ((P.actById.get(i.activityId) || {}).interests || []).includes("party")))) {
+      const grp = stay.find((a) => (a.interests || []).includes("party") && (a.priceRules || []).some((r) => r.per === "group"));
+      if (grp) { const r = grp.priceRules.find((x) => x.per === "group"); warnings.push(`${grp.name}: формат для компании${r.groupMax ? " до " + r.groupMax + " человек" : ""}, ${rub(r.amount)} за группу. Подойдёт, если соберётся компания.`); }
+    }
     if (tweak.cheaper) warnings.push("Убрал дорогое и взял недорогое кафе.");
     const plan = { resort: snap.resort.id, version: snap.version, dates: dates.map(isoOf), profile, days, lodging, totals, warnings };
     attachAnimator(snap, plan, profile, Object.assign({}, tweak, { chosen: opts.animator || [] }));
@@ -639,7 +689,7 @@
       const auto = sc.direction === "room" && sc.price === 0;
       if (!wanted && !auto) continue;
       if (sc.direction === "room") {
-        plan.days.slice(0, -1).forEach((d) => d.items.push({ time: "22:00", end: toHHMM(22 * 60 + sc.durationMin), name: sc.title, kind: "animator", animatorId: sc.id, cost: sc.price, confidence: "site", note: sc.summary }));
+        plan.days.slice(0, -1).forEach((d) => { const late = Math.max(22 * 60, ...d.items.map((i) => (i.end ? toMin(i.end) + 15 : 0))); d.items.push({ time: toHHMM(late), end: toHHMM(late + sc.durationMin), name: sc.title, kind: "animator", animatorId: sc.id, cost: sc.price, confidence: "site", note: sc.summary }); });
       } else if (sc.direction === "gastro") {
         const d = plan.days[0];
         const dinner = d.items.find((i) => i.meal === "ужин") || d.items.find((i) => i.activityId === sc.place);
@@ -775,6 +825,64 @@
     return lines.join(" ");
   }
 
+  // ---------- сценарий: портрет гостя и почему каждый пункт подходит именно ему ----------
+  function portraitOf(p) {
+    const who = p.adults === 1 && !(p.kids || []).length ? "вы едете один" : (p.kids || []).length ? `${p.adults} взр. и ${p.kids.length} ${plural(p.kids.length, "ребёнок", "ребёнка", "детей")}` : `вас ${p.adults}`;
+    const bits = [who + (p.adultsAssumed ? " (так я понял, поправьте)" : "")];
+    if (p.age) bits.push(`${p.age} ${plural(p.age, "год", "года", "лет")}`);
+    if (p.skiLevel === "strong") bits.push("катаетесь много и уверенно");
+    else if (p.beginner) bits.push("только начинаете кататься");
+    const likes = [];
+    if ((p.interests || []).includes("food")) likes.push(p.wine ? "вкусную еду и вино" : "вкусную еду");
+    if ((p.interests || []).includes("party")) likes.push("вечер в компании");
+    if (p.sleep) likes.push("хороший сон");
+    else if ((p.interests || []).includes("relax")) likes.push("расслабиться после склона");
+    if (likes.length) bits.push("цените " + likes.join(", "));
+    if (p.wish && !(p.said || []).some((x) => x.slice(0, 30) === String(p.wish).replace(/\s+/g, " ").trim().slice(0, 30))) bits.push("повод: " + p.wish.slice(0, 80));
+    return bits.join(", ");
+  }
+  function explainPlan(plan, p) {
+    const why = [];
+    const has = (i) => (p.interests || []).includes(i);
+    for (const d of plan.days) for (const it of d.items) {
+      let w = null;
+      if (it.kind === "ski" && !/после обеда/.test(it.name)) w = p.skiLevel === "strong" ? (toMin(it.time) < 11 * 60 ? "утро на склоне, пока трасса свежая: вы много катаетесь" : "склон с открытия и до вечера: вы много катаетесь") : p.beginner ? "склон в спокойном темпе, первый день с инструктором" : "катание с утра, пока меньше людей";
+      else if (it.kind === "wellness") w = p.sleep ? "после катания: прогреться и снять нагрузку, чтобы крепко спать" : "после катания: восстановиться";
+      else if (it.meal === "ужин") w = has("food") ? (p.wine ? "ужин без спешки, с бокалом вина: вы любите вкусно поесть" : "ужин без спешки: вы любите вкусно поесть") : "ужин рядом с номером";
+      else if (it.kind === "animator") w = p.sleep ? "перед сном: дыхание и тишина, вы просили хороший сон" : "перед сном: итоги дня";
+      else if ((it.kind === "activity" || it.kind === "event") && has("party")) w = "вечер в компании: вы любите повеселиться";
+      if (w) { it.why = w; if (!why.some((x) => x.startsWith(it.name.replace(/ \(после обеда\)/, "")))) why.push(`${it.name.replace(/ \(после обеда\)/, "")}: ${w}.`); }
+    }
+    plan.portrait = portraitOf(p);
+    plan.why = why.slice(0, 8);
+    return plan;
+  }
+  function describeScenario(plan, p, rebuilt) {
+    const t = plan.totals;
+    const n = plan.days.length;
+    const out = [`${rebuilt ? "Пересобрал сценарий" : "Сценарий"} на ${n === 1 ? "день" : n + " " + plural(n, "день", "дня", "дней")} под вас: ${plan.portrait}.`];
+    plan.days.forEach((d, i) => {
+      const parts = [];
+      for (const it of d.items) {
+        if (it.attached || it.kind === "service" || it.kind === "transport" || / \(после обеда\)/.test(it.name)) continue;
+        const nm = it.name.replace(/ \(после обеда\)/, "");
+        const h = toMin(it.time);
+        const when = it.meal ? it.meal : it.kind === "animator" ? "перед сном" : h < 12 * 60 ? "утром" : h < 17 * 60 ? "днём" : h < 21 * 60 ? "вечером" : "поздно вечером";
+        const piece = `${when} ${nm}`;
+        if (!parts.includes(piece)) parts.push(piece);
+      }
+      if (parts.length) out.push(`День ${i + 1}, ${d.label}: ${parts.join(", ")}.`);
+    });
+    if (plan.why.length) out.push("Почему так: " + plan.why.slice(0, 3).map((x) => x.replace(/\.$/, "")).join("; ") + ".");
+    if (plan.lodging) out.push(`Ночёвка: ${plan.lodging.name}.`);
+    out.push(`Всего около ${rub(t.total)}${t.estimated ? `, из них ${rub(t.estimated)} оценка` : ""}.`);
+    for (const w of plan.warnings || []) out.push(w);
+    for (const dsc of (plan.discoveries || []).slice(0, 1)) out.push(dsc.text);
+    const next = p.adultsAssumed ? "Подскажите, вы едете один или с кем-то?" : !p.fromCity ? "Откуда поедете? Начну сценарий с дороги." : !p.wish ? "Есть повод для поездки? Под него можно сделать особый вечер." : "Что поменять?";
+    out.push(next);
+    return out.join(" ");
+  }
+
   // ---------- прямые ответы из структурных данных: цена, часы, где поесть ----------
   const DAY_GROUPS = [[["mon", "tue", "wed"], "пн–ср"], [["thu"], "чт"], [["fri", "sat", "sun"], "пт–вс"], [["sat", "sun"], "сб–вс"], [["mon", "tue", "wed", "thu"], "пн–чт"], [["mon", "tue", "wed", "thu", "fri"], "пн–пт"]];
   function daysLabel(days) {
@@ -862,11 +970,12 @@
   };
   // Наводящие вопросы перед первым планом: по одному, коротко, не больше трёх; «неважно» или «собери» сразу даёт план.
   const ENGAGE = {
+    who: "Кто едет: вы один, вдвоём, с детьми или компанией? От этого зависит, что я поставлю на вечер.",
     interests: "Что для вас главное в этой поездке: склон, отдых с баней и спа, впечатления для детей или всего понемногу?",
     from: "Откуда поедете? Подскажу дорогу и время в пути, и план начнётся с вашего приезда.",
     wish: "Есть повод или особое желание? Например, первый раз на склоне, день рождения, романтический вечер или просто выспаться.",
   };
-  const SKIP_RE = /(не\s*важно|неважно|без разницы|всё равно|все равно|собери|давай план|просто план|сразу план|пропуст|нет повода|ничего особ|нет,? спасибо|^нет[.!]?$)/;
+  const SKIP_RE = /(не\s*важно|неважно|без разницы|всё равно|все равно|собери|забери|собирай|покажи (план|сценари)|давай план|просто план|сразу план|пропуст|нет повода|ничего особ|нет,? спасибо|^нет[.!]?$)/;
 
   // Как доехать: строка про город гостя и главный факт курорта о дороге.
   function travelNote(snap, profile) {
@@ -913,7 +1022,7 @@
         state.tweak = Object.assign({}, state.tweak, tw.cheaper ? { cheaper: true } : {}, tw.planB ? { planB: true } : {});
         if (tw.animator) state.animator = [...new Set([...(state.animator || []), tw.animator])];
       } else {
-        state.profile = parseProfile(text, state.profile, opts.today);
+        state.profile = parseProfile(text, state.profile, opts.today, state.lastAsk);
       }
       const p = state.profile;
       const missing = [];
@@ -928,20 +1037,23 @@
       }
       const askTravel = /(как (лучше )?(доехать|добраться|ехать|проехать)|на ч[её]м (ехать|добираться)|дорог[ау]|маршрут до)/.test(norm(text));
       let engage = null;
+      // прямая просьба о сценарии, когда о госте уже достаточно известно: собираем сразу, уточнение — в конце ответа
+      const rich = p.days && !p.adultsAssumed && (p.interests || []).filter((i) => i !== "kids").length >= 2;
+      if (rich && (SCEN_RE.test(norm(text)) || /(собери|составь|спланир)/.test(norm(text)))) state.engageDone = true;
       if (!missing.length && intent === "plan" && !opts.noEngage && !state.plan && !state.engageDone) {
         const asked = state.engageAsked || [];
         if (asked.length < 3) {
           const onlyKids = !(p.interests || []).some((i) => i !== "kids");
-          engage = [onlyKids && "interests", !p.fromCity && (snap.resort.cities || []).length && "from", !p.wish && "wish"].find((k) => k && !asked.includes(k)) || null;
+          engage = [p.adultsAssumed && !(p.kids || []).length && "who", onlyKids && "interests", !p.fromCity && (snap.resort.cities || []).length && "from", !p.wish && "wish"].find((k) => k && !asked.includes(k)) || null;
         }
       }
       if (missing.length && (state.askedCount || 0) < 3) {
         state.askedCount = (state.askedCount || 0) + 1;
-        state.awaiting = "profile";
+        state.awaiting = "profile"; state.lastAsk = missing[0];
         res.answer = QUESTIONS[missing[0]];
       } else if (engage) {
         state.engageAsked = [...(state.engageAsked || []), engage];
-        state.awaiting = "profile";
+        state.awaiting = "profile"; state.lastAsk = engage;
         let pre = "";
         if (askTravel && p.fromCity) { const tn = travelNote(snap, p); if (tn.text) { pre = "Дорога: " + tn.text + " "; state.travelTold = true; res.travel = tn.text; } }
         res.answer = pre + ENGAGE[engage];
@@ -951,10 +1063,13 @@
         if (!p.adults) p.adults = 2;
         p.kids = (p.kids || []).map((k) => (k == null ? 10 : k));
         const plan = buildPlan(snap, p, { today: opts.today, tweak: state.tweak, banned: state.banned, animator: state.animator });
-        state.plan = plan; state.awaiting = null; state.offerPlan = false;
+        const rebuilt = !!state.plan;
+        explainPlan(plan, p);
+        state.plan = plan; state.awaiting = null; state.offerPlan = false; state.lastAsk = null;
         res.plan = plan; res.discoveries = plan.discoveries || [];
-        res.answer = describePlan(plan);
-        res.context = [];
+        res.answer = describeScenario(plan, p, rebuilt);
+        res.context = [{ topic: "Портрет гостя", text: plan.portrait + (p.said && p.said.length ? " Слова гостя: «" + p.said.join("»; «") + "»." : "") },
+          { topic: "Почему так", text: plan.why.join(" ") }];
         if (askTravel || (p.fromCity && !state.travelTold)) {
           const tn = travelNote(snap, p);
           if (tn.text) { res.answer += " Дорога: " + tn.text; state.travelTold = true; res.travel = tn.text;
@@ -963,6 +1078,7 @@
         if (p.wish) res.context.push({ topic: "Повод и пожелание гостя", text: p.wish });
       }
     } else if ((res.direct = directAnswer(snap, text, opts))) {
+      state.lastAsk = null;
       res.answer = res.direct.answer;
       res.facts = res.direct.facts || [];
       if (!state.plan && state.turns >= 2 && !state.offerPlan) { res.answer += " Собрать вам план поездки?"; state.offerPlan = true; }
@@ -998,5 +1114,5 @@
       .replace(/(\d)\s?₽/g, "$1 рублей").replace(/—/g, ",").replace(/\s{2,}/g, " ").trim();
   }
 
-  return { animatorProgress, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
+  return { animatorProgress, explainPlan, describeScenario, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
 });

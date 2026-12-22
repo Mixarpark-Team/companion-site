@@ -143,7 +143,7 @@ const CFG = window.VP_CONFIG || {};
     if (S.server.wiki) {
       // n8n «Wiki · Компаньон»: text для экрана и speech для голоса (рассказ с объяснением, а не чтение экрана).
       // Тело text/plain, чтобы браузер не делал предварительный запрос.
-      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, mode: "answer", textQuery: question, engineDraft: result.answer }) }), 16000);
+      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, mode: "answer", textQuery: question, engineDraft: result.answer }) }), 22000);
       if (!r.ok) return null;
       const j = await r.json();
       if (!j.answerText || j.status === "DRAFT") return null;
