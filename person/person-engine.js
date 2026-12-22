@@ -217,9 +217,9 @@
   function writeForGap(snap, gap, text, today) {
     const key = snap.person.key;
     if (gap.node === key) return { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": gap.field, "Значение": text, "Время_смысла": "сейчас", "Статус": "со слов", "Создан": today } };
-    if (/^G-/.test(gap.node) || /^[SMART]$/.test(gap.field)) return { sheet: "ЦЕЛИ", op: "update", id: gap.node, set: { [gap.field]: text, "Изменён": today } };
+    if (/^G-/.test(gap.node) || /^[SMART]$/.test(gap.field)) return { sheet: "ЦЕЛИ", op: "update", id: gap.node, set: { [gap.field]: text } };
     if (gap.field === "встреча" || gap.field === "интерес") return { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": `${gap.field}:${gap.node}`, "Значение": text, "Время_смысла": gap.field === "встреча" ? (parseWhen(text, today) || today) : "сейчас", "Статус": "со слов", "Создан": today } };
-    return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: text, "Изменён": today } };
+    return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: text } };
   }
   /** Применить запись к снимку в памяти, чтобы следующий ответ её учёл (до новой публикации — с пометкой «со слов»). */
   function applyWrite(snap, w) {

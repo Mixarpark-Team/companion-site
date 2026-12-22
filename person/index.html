@@ -31,22 +31,26 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
 </style>
 </head>
 <body>
-<header><b>Компаньон человека</b><small>Знает ваших людей, цели и встречи. Отвечает по вашим данным, строит планы и задаёт вопросы, чтобы знать вас лучше.</small><span class="syn">демо на вымышленном человеке: Иван Тестов</span></header>
+<header><b>Компаньон человека</b><small>Знает ваших людей, цели и встречи. Отвечает по вашим данным, строит планы и задаёт вопросы, чтобы знать вас лучше.</small><span class="syn" id="who">демо на вымышленном человеке: Иван Тестов</span></header>
 <main id="log"></main>
 <div class="chips" id="chips"></div>
 <details><summary>Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
 <form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить">🎤</button><button class="ic" type="submit" title="Отправить">➤</button></form>
 <script src="person-engine.js"></script>
+<script src="person-publish.js"></script>
 <script src="demo-snapshot.js"></script>
 <script>
 (function () {
-  const E = window.PersonEngine, snap = JSON.parse(JSON.stringify(window.PERSON_SNAPSHOT));
-  const KEY = "person-demo-state-" + snap.version;
+  const E = window.PersonEngine, PUB = window.PersonPublish;
+  const qs = new URLSearchParams(location.search);
+  const hostMode = qs.get("host") === "1";              // встроен на чужую страницу: данные даёт сайт-хозяин
+  const hostOrigin = qs.get("origin") || "*";           // embed.js передаёт адрес сайта-хозяина
+  let snap = hostMode ? null : JSON.parse(JSON.stringify(window.PERSON_SNAPSHOT));
   let state = null; const allWrites = [];
   const log = document.getElementById("log"), q = document.getElementById("q");
-  const today = new Date().toISOString().slice(0, 10);
+  let today = qs.get("today") || new Date().toISOString().slice(0, 10);
   const host = window.parent !== window ? window.parent : null;
-  const emit = (type, detail) => { if (host) host.postMessage({ source: "mixarpark-companion", v: 1, type, detail }, "*"); };
+  const emit = (type, detail) => { if (host) host.postMessage({ source: "mixarpark-companion", v: 1, type, detail }, hostOrigin); };
   function add(cls, text, meta) { const d = document.createElement("div"); d.className = "m " + cls; d.textContent = text; if (meta) { const m = document.createElement("div"); m.className = "meta"; m.textContent = meta; d.appendChild(m); } log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
   function card(sc) {
     const d = document.createElement("div"); d.className = "sc";
@@ -60,8 +64,9 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   function speak(t) { try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "ru-RU"; const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.startsWith("ru")); if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {} }
   function ask(text, voice) {
     if (!text.trim()) return;
+    if (!snap) { add("bot", "Жду данные от сайта. Пока их нет, отвечать не по чему."); return; }
     add("me", text);
-    const r = E.respond(snap, state, text, { today, session: "demo" }); state = r.state; const res = r.result;
+    const r = E.respond(snap, state, text, { today, session: hostMode ? "host" : "demo" }); state = r.state; const res = r.result;
     if (res.scenario && res.scenario.items.length) { card(res.scenario); }
     else add("bot", res.answer, [res.found === "yes" ? "по вашим данным" : res.found === "partial" ? "частично" : res.found === "no" ? "данных нет" : "", res.gap ? "вопрос, чтобы знать вас лучше" : ""].filter(Boolean).join(" · "));
     if (res.writes.length) { allWrites.push(...res.writes); document.getElementById("writes").textContent = JSON.stringify(allWrites, null, 1); emit("companion:person:write", { writes: res.writes }); }
@@ -87,9 +92,30 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     rec.onend = () => { mic.classList.remove("on"); rec = null; const t = heard; q.value = ""; if (t) ask(t, true); };
     mic.classList.add("on"); rec.start();
   };
-  add("bot", E.respond(snap, null, "привет", { today }).result.answer);
-  chips({}); emit("companion:person:ready", { version: snap.version });
-  window.addEventListener("message", (e) => { const d = e.data || {}; if (d.source === "mixarpark-host" && d.type === "ask") ask(String(d.text || ""), false); });
+  // Данные от сайта-хозяина: готовый снимок person-snapshot/1 или выгрузка Мастер-базы (снимок соберётся здесь, в браузере).
+  function load(d) {
+    try {
+      let s = d.type === "loadMasterBase" ? PUB.publish(d.base, { owner: d.owner, now: new Date().toISOString() }) : d.snapshot;
+      if (!s || s.schema !== "person-snapshot/1" || !s.person || !Array.isArray(s.nodes) || !Array.isArray(s.facts)) throw new Error("ждём снимок person-snapshot/1 или выгрузку Мастер-базы с полем sheets");
+      snap = JSON.parse(JSON.stringify(s)); state = null; if (d.today) today = String(d.today).slice(0, 10);
+      log.innerHTML = ""; allWrites.length = 0; document.getElementById("writes").textContent = "пока ничего";
+      document.getElementById("who").textContent = (s.synthetic ? "вымышленный человек: " : "данные сайта: ") + (s.person.name || s.person.key);
+      add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({});
+      emit("companion:person:loaded", { version: s.version, person: s.person.key, nodes: s.nodes.length, facts: s.facts.length, gaps: (s.gaps || []).length, warnings: s.warnings || [] });
+    } catch (err) { emit("companion:person:error", { message: String(err.message || err) }); add("bot", "Не получилось прочитать данные сайта: " + (err.message || err)); }
+  }
+  if (snap) { add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
+  else add("bot", "Жду данные от сайта: снимок человека или выгрузку Мастер-базы.");
+  emit("companion:person:ready", { version: snap ? snap.version : null, needsData: !snap });
+  window.addEventListener("message", (e) => {
+    if (!host || e.source !== host) return;                       // слушаем только своего хозяина
+    if (hostOrigin !== "*" && e.origin !== hostOrigin) return;
+    const d = e.data || {};
+    if (d.source !== "mixarpark-host") return;
+    if (d.type === "ask") ask(String(d.text || ""), false);
+    else if (d.type === "load" || d.type === "loadMasterBase") load(d);
+    else if (d.type === "reset") { state = null; log.innerHTML = ""; if (snap) add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
+  });
 })();
 </script>
 </body>

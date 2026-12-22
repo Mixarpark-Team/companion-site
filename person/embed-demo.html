@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- СГЕНЕРИРОВАНО person/tools/build-site.mjs — не править, источник person/app/embed-demo.html -->
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Компаньон человека · пример встраивания</title>
+<style>body{font-family:Manrope,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;max-width:800px;margin:0 auto;padding:16px;color:#1d2430;background:#fbfaf7}textarea{width:100%;height:140px;font:12px monospace;border:1px solid #1d2430;border-radius:10px;padding:8px}button{font:inherit;padding:8px 14px;border-radius:99px;border:1px solid #1d2430;background:#d9f0e6;cursor:pointer;margin:6px 6px 6px 0}pre{white-space:pre-wrap;font-size:11px;background:#fff;border:1px solid #e7e3db;border-radius:8px;padding:8px;max-height:220px;overflow:auto}</style>
+</head>
+<body>
+<h2>Пример встраивания Компаньона человека</h2>
+<p>Так блок выглядит на чужой странице. Вставьте выгрузку Мастер-базы (JSON с полем <code>sheets</code>) или готовый снимок <code>person-snapshot/1</code> и нажмите «Загрузить». Данные остаются в этом браузере и никуда не отправляются.</p>
+<textarea id="data" placeholder='{"owner":"ENT-P-…","sheets":{"ЛЮДИ":[…],"СФЕРА":[…],"СРЕДА":[…],"ЦЕЛИ":[…]}}'></textarea>
+<div><button id="load">Загрузить</button><button id="demo">Взять вымышленного человека</button><button id="ask">Спросить: «Кого мне пора увидеть на этой неделе?»</button></div>
+<script src="embed.js" data-height="560"></script>
+<h3>События блока</h3>
+<pre id="ev"></pre>
+<script>
+  const ev = document.getElementById("ev");
+  ["ready", "loaded", "answer", "scenario", "write", "error"].forEach((t) => MixarparkPerson.on(t, (d) => { ev.textContent = `${new Date().toLocaleTimeString()} ${t}: ${JSON.stringify(d).slice(0, 400)}\n` + ev.textContent; }));
+  document.getElementById("load").onclick = () => {
+    let d; try { d = JSON.parse(document.getElementById("data").value); } catch (e) { alert("Это не JSON: " + e.message); return; }
+    if (d.schema === "person-snapshot/1") MixarparkPerson.load(d); else MixarparkPerson.loadMasterBase(d);
+  };
+  document.getElementById("demo").onclick = () => fetch("demo-master-base.json").then((r) => r.json()).then((d) => { document.getElementById("data").value = JSON.stringify(d, null, 1); MixarparkPerson.loadMasterBase(d); });
+  document.getElementById("ask").onclick = () => MixarparkPerson.ask("Кого мне пора увидеть на этой неделе?");
+</script>
+</body>
+</html>
