@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Компаньон · тестовый режим сценариев</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#14212b;--muted:#5d6b77;--accent:#2f6f9f}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#182027;--ink:#e8eef2;--muted:#9aa8b3;--accent:#8cc4e8}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 40px} h1{font-size:21px;margin:0 0 6px} h2{font-size:18px;margin:4px 0} .lead{color:var(--muted);margin:0 0 16px}
+.ex{background:var(--card);border-radius:14px;padding:14px 16px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.dir{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em} .place{font-size:14px;color:var(--muted)}
+select{font:inherit;padding:6px 8px;border-radius:10px;margin:8px 0;max-width:100%}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .ctl button{border:0;border-radius:20px;padding:9px 16px;background:var(--accent);color:#fff;font:inherit;cursor:pointer}
+.ctl .sp,.ctl .nx,.ctl .pz{background:none;border:1px solid var(--accent);color:var(--accent)} .st{font-size:14px;color:var(--muted);margin-top:6px;min-height:1.4em}
+.pts{margin:8px 0 0;padding:0;list-style:none} .pts li{margin:4px 0} .pts li.done{color:var(--muted);text-decoration:line-through}
+</style></head><body><main>
+<h1>Тестовый режим</h1>
+<p class="lead">Любой сценарий Аниматора без плана поездки: для вас и тестировщиков. Голос заранее записан, поэтому старт быстрый. Паузы, отсчёт дыхания и переходы между точками идут как у гостя. Музыки пока нет: на её месте таймер и мягкий сигнал.</p>
+
+<article class="ex" id="room">
+  <div class="dir">Аудиономер · в номере</div>
+  <h2>Программа и длина</h2>
+  <select id="roomSel"></select>
+  <div class="place" id="roomInfo"></div>
+  <div class="ctl"><button type="button" class="play">Слушать</button><button type="button" class="pz" hidden>Пауза</button><button type="button" class="nx" hidden>Дальше</button><button type="button" class="sp" hidden>Стоп</button></div>
+  <div class="st"></div>
+</article>
+
+<article class="ex" id="course">
+  <div class="dir">Аудио-курс с ачивками · по территории</div>
+  <h2 id="courseTitle"></h2>
+  <div class="place">Подойдите к точке и нажмите «Я на точке». После рассказа и ачивки курс ждёт следующей точки.</div>
+  <ul class="pts" id="coursePts"></ul>
+  <div class="ctl"><button type="button" class="play">Я на точке</button><button type="button" class="pz" hidden>Пауза</button><button type="button" class="nx" hidden>Дальше</button><button type="button" class="sp" hidden>Стоп</button></div>
+  <div class="st"></div>
+</article>
+
+<article class="ex" id="gastro">
+  <div class="dir">Аудио-гастро-спектакль · за ужином</div>
+  <h2 id="gastroTitle"></h2>
+  <div class="place">Отрывок версии 1. Полный спектакль соберётся по меню ресторана на январь.</div>
+  <div class="ctl"><button type="button" class="play">Слушать</button><button type="button" class="pz" hidden>Пауза</button><button type="button" class="nx" hidden>Дальше</button><button type="button" class="sp" hidden>Стоп</button></div>
+  <div class="st"></div>
+</article>
+<p class="lead"><a href="audio-room.html">Тексты программ аудиономера</a> · <a href="excerpts.html">Три отрывка сценариев</a> · <a href="../">Компаньон</a></p>
+</main>
+<script src="../config.js"></script>
+<script src="../core/player.js"></script>
+<script src="../scenarios.js"></script>
+<script src="scenario-ui.js"></script>
+<script>
+const S = VP_SCENARIOS, UI = VP_SCENARIO_UI;
+// аудиономер
+const sel = document.getElementById("roomSel");
+for (const p of S.room) for (const v of p.variants) sel.add(new Option(`${p.title}, ≈${v.minutes} мин`, p.id + ":" + v.tier));
+const cur = () => { const [id, t] = sel.value.split(":"); const p = S.room.find((x) => x.id === id); return { p, v: p.variants.find((x) => x.tier === t) }; };
+const info = () => { const { p, v } = cur(); document.getElementById("roomInfo").textContent = `${p.when}. ${v.steps.join(", ")}`; };
+sel.onchange = () => { UI.player.stop(); info(); }; info();
+UI.bind(document.getElementById("room"), () => cur().v.text);
+// аудио-курс по точкам
+const course = document.getElementById("course");
+document.getElementById("courseTitle").textContent = S.course.title;
+const ul = document.getElementById("coursePts");
+S.course.points.forEach((pt) => { const li = document.createElement("li"); li.textContent = `${pt.n}. ${pt.title}`; ul.appendChild(li); });
+let at = 0;
+const btn = course.querySelector(".play");
+const label = () => { btn.textContent = at < S.course.points.length ? `Я на точке ${at + 1}` : "Пройти заново"; };
+label();
+UI.bind(course, () => { if (at >= S.course.points.length) { at = 0; ul.querySelectorAll("li").forEach((li) => li.classList.remove("done")); } return S.course.points[at].text; });
+course.onDone = () => { ul.children[at] && ul.children[at].classList.add("done"); at++; label(); };
+// гастроспектакль
+document.getElementById("gastroTitle").textContent = S.gastro.title;
+UI.bind(document.getElementById("gastro"), () => S.gastro.text);
+</script></body></html>

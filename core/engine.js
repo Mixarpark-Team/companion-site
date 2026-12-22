@@ -681,12 +681,13 @@
     if (sc.direction === "gastro" && kids && (profile.kids || []).some((k) => k != null && k < 10)) return false;
     return true;
   }
-  // Программы аудиономера и их длины: тексты в scenarios/audio-room.json, страница demo/audio-room.html
+  // Программы аудиономера и их фактические длины в минутах (с паузами на упражнения): тексты в scenarios/audio-room.json,
+  // сборка tools/build_scenarios.mjs печатает длины, tests/run.mjs сверяет их с этим списком
   const ROOM_PROGRAMS = [
-    { id: "recover", title: "Восстановление после склона", essence: "ноги, спина, глаза, дыхание и короткий итог дня", lengths: [5, 12, 20] },
-    { id: "sleep", title: "Крепкий сон", essence: "дыхание с длинным выдохом, тело тяжелеет, ночной склон", lengths: [5, 12, 20] },
-    { id: "recharge", title: "Перезарядка перед вечером", essence: "взбодриться после бани, чтобы вечер был весёлым", lengths: [5, 10] },
-    { id: "review", title: "Итоги дня", essence: "спокойно пройти по дню и выбрать, что взять в завтра", lengths: [5, 12] },
+    { id: "recover", title: "Восстановление после склона", essence: "ноги, спина, глаза, дыхание и короткий итог дня", lengths: [5, 10, 18] },
+    { id: "sleep", title: "Крепкий сон", essence: "дыхание с длинным выдохом, тело тяжелеет, ночной склон", lengths: [4, 11, 19] },
+    { id: "recharge", title: "Перезарядка перед вечером", essence: "взбодриться после бани, чтобы вечер был весёлым", lengths: [4, 9] },
+    { id: "review", title: "Итоги дня", essence: "спокойно пройти по дню и выбрать, что взять в завтра", lengths: [5, 13] },
   ];
   // длина по времени до сна (23:30); «короче» и «длиннее» сдвигают на шаг
   function roomLength(prog, freeMin, shift) {
@@ -719,9 +720,10 @@
           if (partyAt) {
             const rec = d.items.find((i) => i.kind === "wellness");
             const dinner = d.items.find((i) => i.meal === "ужин");
-            if (rec && dinner && toMin(dinner.time) - toMin(rec.end) >= 10) {
+            if (rec && dinner && toMin(dinner.time) - toMin(rec.end) >= 9) {
               const r = ROOM_PROGRAMS.find((x) => x.id === "recharge");
-              d.items.push({ time: rec.end, end: toHHMM(toMin(rec.end) + 10), name: `${sc.title.replace(/«[^»]+»/, "«" + r.title + "»")}, 10 мин`, kind: "animator", animatorId: sc.id, roomProgram: r.id, roomLength: 10, cost: 0, confidence: "site", note: r.essence });
+              const rl = roomLength(r, toMin(dinner.time) - toMin(rec.end), 0);
+              d.items.push({ time: rec.end, end: toHHMM(toMin(rec.end) + rl), name: `${sc.title.replace(/«[^»]+»/, "«" + r.title + "»")}, ${rl} мин`, kind: "animator", animatorId: sc.id, roomProgram: r.id, roomLength: rl, cost: 0, confidence: "site", note: r.essence });
             }
           }
         });
@@ -1152,5 +1154,5 @@
       .replace(/(\d)\s?₽/g, "$1 рублей").replace(/—/g, ",").replace(/\s{2,}/g, " ").trim();
   }
 
-  return { animatorProgress, explainPlan, describeScenario, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
+  return { ROOM_PROGRAMS, animatorProgress, explainPlan, describeScenario, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
 });

@@ -93,6 +93,8 @@ const CFG = window.VP_CONFIG || {};
         if (it.note && (it.confidence !== "site" || it.kind === "animator")) name.title = it.note;
         r.appendChild(name);
         r.appendChild(el("span", "c " + (it.confidence || ""), it.cost == null ? (it.confidence === "unknown" ? "уточнить" : "") : E.rub(it.cost)));
+        const sc = scenarioFor(it);
+        if (sc) { const b = el("button", "listen", "▶"); b.type = "button"; b.title = "Слушать: " + sc.title; b.onclick = () => startScenario(sc); r.appendChild(b); }
         day.appendChild(r);
       }
       card.appendChild(day);
@@ -120,6 +122,77 @@ const CFG = window.VP_CONFIG || {};
     }
     chat.appendChild(card); scroll();
     if (!restoring) logPush({ plan });
+  }
+
+  // ---------- сценарии Аниматора: плеер с паузами, отсчётом дыхания и точками курса ----------
+  const SC = window.VP_SCENARIOS || null;
+  function scenarioFor(it) {
+    if (!SC || !window.VP_PLAYER) return null;
+    if (it.roomProgram) {
+      const p = SC.room.find((x) => x.id === it.roomProgram);
+      const v = p && (p.variants.find((x) => x.minutes === it.roomLength) || p.variants[0]);
+      return v ? { kind: "room", title: `${p.title}, ≈${v.minutes} мин`, text: v.text } : null;
+    }
+    if (it.animatorId === "ANI-COURSE-01") return { kind: "course", title: SC.course.title, points: SC.course.points, at: 0 };
+    if (it.animatorId === "ANI-GASTRO-01") return { kind: "gastro", title: SC.gastro.title, text: SC.gastro.text };
+    return null;
+  }
+  let scBar = null, scCur = null;
+  let scPlayer = null; // создаётся при первом сценарии: ему нужен общий с голосом элемент звука (iPhone)
+  const SC_OPTS = {
+    get audio() { return player; },
+    tts: (t) => geminiVoice(t),
+    onState(st, info) {
+      if (!scBar) return;
+      const line = scBar.querySelector(".scl"), pz = scBar.querySelector(".scpz"), go = scBar.querySelector(".scgo");
+      const mm = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, "0")}`;
+      if (st === "idle") { scBar.hidden = true; scCur = null; if (V.on) resumeAfterScenario(); return; }
+      scBar.hidden = false;
+      pz.textContent = st === "paused" ? "Продолжить" : "Пауза";
+      go.hidden = !(scCur && scCur.kind === "course" && (st === "point" || st === "done"));
+      if (st === "done") { line.textContent = scCur && scCur.kind === "course" && scCur.at < scCur.points.length ? "Точка пройдена" : "Сценарий закончен"; if (!(scCur && scCur.kind === "course" && scCur.at < scCur.points.length)) setTimeout(() => scPlayer.state === "done" && scPlayer.stop(), 2500); return; }
+      if (st === "point") { line.textContent = "Дойдите до следующей точки и нажмите «Я на точке»"; return; }
+      line.textContent = st === "paused" ? "Пауза. Скажите «продолжить» или нажмите" : st === "waiting" ? (info.music ? "Музыка будет здесь: " : "Пауза: ") + mm(info.left) : st === "breath" ? `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}` : "Звучит";
+    },
+  };
+  function resumeAfterScenario() { if (V.on && V.state === "speaking" && !V.busy) startListening(); }
+  function startScenario(sc) {
+    if (!scPlayer && window.VP_PLAYER) scPlayer = VP_PLAYER.create(SC_OPTS);
+    if (!scPlayer) return;
+    scPlayer.unlock(); unlockAudio();
+    S.turn = (S.turn || 0) + 1; stopSpeaking();
+    if (!scBar) {
+      scBar = el("div", "scbar"); scBar.hidden = true;
+      scBar.innerHTML = '<div class="sct"></div><div class="scl"></div><div class="scb"><button type="button" class="scgo">Я на точке</button><button type="button" class="scpz">Пауза</button><button type="button" class="scnx">Дальше</button><button type="button" class="scsp">Стоп</button></div>';
+      document.querySelector("footer").before(scBar);
+      scBar.querySelector(".scpz").onclick = () => (scPlayer.state === "paused" ? scPlayer.resume() : scPlayer.pause());
+      scBar.querySelector(".scnx").onclick = () => scPlayer.next();
+      scBar.querySelector(".scsp").onclick = () => scPlayer.stop();
+      scBar.querySelector(".scgo").onclick = () => playCoursePoint();
+    }
+    scCur = sc;
+    scBar.querySelector(".sct").textContent = sc.title;
+    if (V.on) setVoice("speaking"); // в беседе на время сценария микрофон слушает только команды
+    if (sc.kind === "course") { scBar.hidden = false; scBar.querySelector(".scl").textContent = "Подойдите к первой точке и нажмите «Я на точке»"; scBar.querySelector(".scgo").hidden = false; return; }
+    scPlayer.play(sc.text);
+  }
+  function playCoursePoint() {
+    if (!scCur || scCur.kind !== "course") return;
+    scPlayer.unlock();
+    const pt = scCur.points[scCur.at];
+    if (!pt) return scPlayer.stop();
+    scCur.at++;
+    scBar.querySelector(".sct").textContent = `${scCur.title}: точка ${pt.n} из ${scCur.points.length}, ${pt.title}`;
+    scBar.querySelector(".scgo").hidden = true;
+    scPlayer.play(pt.text);
+  }
+  // голосовые команды, пока идёт сценарий: «пауза», «продолжить» или «дальше», «стоп»
+  function scenarioCommand(cmd) {
+    if (!scPlayer || !scCur) return false;
+    if (cmd === "pause") { scPlayer.pause(); return true; }
+    if (cmd === "start") { if (scPlayer.state === "paused") scPlayer.resume(); else if (scCur.kind === "course" && (scPlayer.state === "point" || scPlayer.state === "done")) playCoursePoint(); else scPlayer.next(); return true; }
+    if (cmd === "stop") { scPlayer.stop(); return true; }
+    return false;
   }
 
   // ---------- сервер (необязателен) ----------
@@ -380,6 +453,8 @@ const CFG = window.VP_CONFIG || {};
       if (during === "listening" && cmd === "clear") clearChat();
       return;
     }
+    if (cmd && scCur && scenarioCommand(cmd)) return;
+    if (scCur && during !== "listening") return; // идёт сценарий: остальная речь не обрабатывается
     if (cmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = false; return convStop("Хорошо, заканчиваем. Нажмите на микрофон, когда захотите продолжить."); }
     if (cmd === "pause") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = true; return startListening(); }
     if (cmd === "start") { V.paused = false; return startListening(); }
@@ -450,6 +525,10 @@ const CFG = window.VP_CONFIG || {};
   async function ask(q) {
     input.value = "";
     unlockAudio();
+    // идёт сценарий: команды управляют им, любой другой вопрос его останавливает
+    const sc0 = scCur ? commandOf(q) : null;
+    if (sc0 && scenarioCommand(sc0)) return;
+    if (scCur) scPlayer.stop();
     const tcmd = commandOf(q);
     if (tcmd === "pause" || tcmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); if (tcmd === "stop" && V.on) convStop(); else if (V.on) { V.paused = true; startListening(); } return; }
     if (tcmd === "start" && V.on) { V.paused = false; startListening(); return; }
