@@ -315,6 +315,8 @@
     if (/квест|аудиокурс|игр[уа]|тайны/.test(t)) tw.animator = "course";
     if (/спектакл|гастро|ужин с истори/.test(t)) tw.animator = "gastro";
     if (/аудиономер|в номере|перед сном/.test(t)) tw.animator = "room";
+    if (/(^|[^а-яё])(короче|покороче|сократи)/.test(t)) tw.roomLen = -1;
+    if (/(^|[^а-яё])(длиннее|подлиннее|подольше)/.test(t)) tw.roomLen = 1;
     return tw;
   }
 
@@ -677,6 +679,20 @@
     if (sc.direction === "gastro" && kids && (profile.kids || []).some((k) => k != null && k < 10)) return false;
     return true;
   }
+  // Программы аудиономера и их длины: тексты в scenarios/audio-room.json, страница demo/audio-room.html
+  const ROOM_PROGRAMS = [
+    { id: "recover", title: "Восстановление после склона", essence: "ноги, спина, глаза, дыхание и короткий итог дня", lengths: [5, 12, 20] },
+    { id: "sleep", title: "Крепкий сон", essence: "дыхание с длинным выдохом, тело тяжелеет, ночной склон", lengths: [5, 12, 20] },
+    { id: "recharge", title: "Перезарядка перед вечером", essence: "взбодриться после бани, чтобы вечер был весёлым", lengths: [5, 10] },
+    { id: "review", title: "Итоги дня", essence: "спокойно пройти по дню и выбрать, что взять в завтра", lengths: [5, 12] },
+  ];
+  // длина по времени до сна (23:30); «короче» и «длиннее» сдвигают на шаг
+  function roomLength(prog, freeMin, shift) {
+    let i = prog.lengths.length - 1;
+    while (i > 0 && prog.lengths[i] > freeMin) i--;
+    i = Math.max(0, Math.min(prog.lengths.length - 1, i + (shift || 0)));
+    return prog.lengths[i];
+  }
   function attachAnimator(snap, plan, profile, tweak) {
     const list = snap.animator || [];
     plan.animator = [];
@@ -689,7 +705,24 @@
       const auto = sc.direction === "room" && sc.price === 0;
       if (!wanted && !auto) continue;
       if (sc.direction === "room") {
-        plan.days.slice(0, -1).forEach((d) => { const late = Math.max(22 * 60, ...d.items.map((i) => (i.end ? toMin(i.end) + 15 : 0))); d.items.push({ time: toHHMM(late), end: toHHMM(late + sc.durationMin), name: sc.title, kind: "animator", animatorId: sc.id, cost: sc.price, confidence: "site", note: sc.summary }); });
+        plan.days.slice(0, -1).forEach((d) => {
+          const late = Math.max(22 * 60, ...d.items.map((i) => (i.end ? toMin(i.end) + 15 : 0)));
+          const partyAt = d.items.find((i) => (i.kind === "activity" || i.kind === "event") && toMin(i.time) >= 20 * 60 && ((prepare(snap).actById.get(i.activityId) || {}).interests || []).includes("party"));
+          // программа по сути: после вечеринки и для тех, кто просил хороший сон, — «Крепкий сон»; после катания — восстановление; иначе итоги дня
+          const skied = d.items.some((i) => i.kind === "ski");
+          const prog = ROOM_PROGRAMS.find((x) => x.id === (profile.sleep || partyAt ? "sleep" : skied ? "recover" : "review"));
+          const len = roomLength(prog, 23 * 60 + 30 - late, tweak.roomLen);
+          d.items.push({ time: toHHMM(late), end: toHHMM(late + len), name: `${sc.title.replace(/«[^»]+»/, "«" + prog.title + "»")}, ${len} мин`, kind: "animator", animatorId: sc.id, roomProgram: prog.id, roomLength: len, cost: sc.price, confidence: "site", note: prog.essence });
+          // перед вечерней программой: короткая перезарядка между баней или спа и ужином
+          if (partyAt) {
+            const rec = d.items.find((i) => i.kind === "wellness");
+            const dinner = d.items.find((i) => i.meal === "ужин");
+            if (rec && dinner && toMin(dinner.time) - toMin(rec.end) >= 10) {
+              const r = ROOM_PROGRAMS.find((x) => x.id === "recharge");
+              d.items.push({ time: rec.end, end: toHHMM(toMin(rec.end) + 10), name: `${sc.title.replace(/«[^»]+»/, "«" + r.title + "»")}, 10 мин`, kind: "animator", animatorId: sc.id, roomProgram: r.id, roomLength: 10, cost: 0, confidence: "site", note: r.essence });
+            }
+          }
+        });
       } else if (sc.direction === "gastro") {
         const d = plan.days[0];
         const dinner = d.items.find((i) => i.meal === "ужин") || d.items.find((i) => i.activityId === sc.place);
@@ -849,7 +882,10 @@
       if (it.kind === "ski" && !/после обеда/.test(it.name)) w = p.skiLevel === "strong" ? (toMin(it.time) < 11 * 60 ? "утро на склоне, пока трасса свежая: вы много катаетесь" : "склон с открытия и до вечера: вы много катаетесь") : p.beginner ? "склон в спокойном темпе, первый день с инструктором" : "катание с утра, пока меньше людей";
       else if (it.kind === "wellness") w = p.sleep ? "после катания: прогреться и снять нагрузку, чтобы крепко спать" : "после катания: восстановиться";
       else if (it.meal === "ужин") w = has("food") ? (p.wine ? "ужин без спешки, с бокалом вина: вы любите вкусно поесть" : "ужин без спешки: вы любите вкусно поесть") : "ужин рядом с номером";
-      else if (it.kind === "animator") w = p.sleep ? "перед сном: дыхание и тишина, вы просили хороший сон" : "перед сном: итоги дня";
+      else if (it.kind === "animator" && it.roomProgram === "recharge") w = "между баней и ужином: взбодриться, чтобы вечер был весёлым";
+      else if (it.kind === "animator" && it.roomProgram === "sleep") w = p.sleep ? `перед сном, ${it.roomLength} минут: дыхание и тишина, вы просили хороший сон` : `после вечерней программы, ${it.roomLength} минут, чтобы быстро уснуть`;
+      else if (it.kind === "animator" && it.roomProgram === "recover") w = `перед сном, ${it.roomLength} минут: ноги, спина и дыхание после склона`;
+      else if (it.kind === "animator") w = "перед сном: итоги дня";
       else if ((it.kind === "activity" || it.kind === "event") && has("party")) w = "вечер в компании: вы любите повеселиться";
       if (w) { it.why = w; if (!why.some((x) => x.startsWith(it.name.replace(/ \(после обеда\)/, "")))) why.push(`${it.name.replace(/ \(после обеда\)/, "")}: ${w}.`); }
     }
@@ -867,7 +903,7 @@
         if (it.attached || it.kind === "service" || it.kind === "transport" || / \(после обеда\)/.test(it.name)) continue;
         const nm = it.name.replace(/ \(после обеда\)/, "");
         const h = toMin(it.time);
-        const when = it.meal ? it.meal : it.kind === "animator" ? "перед сном" : h < 12 * 60 ? "утром" : h < 17 * 60 ? "днём" : h < 21 * 60 ? "вечером" : "поздно вечером";
+        const when = it.meal ? it.meal : it.roomProgram === "recharge" ? "после бани" : it.kind === "animator" ? "перед сном" : h < 12 * 60 ? "утром" : h < 17 * 60 ? "днём" : h < 21 * 60 ? "вечером" : "поздно вечером";
         const piece = `${when} ${nm}`;
         if (!parts.includes(piece)) parts.push(piece);
       }
@@ -1019,7 +1055,7 @@
         if (tw.without) { for (const a of snap.activities) if (norm(a.name).includes(tw.without.slice(0, 4))) banned.add(a.id); }
         state.banned = [...banned];
         if (tw.dayType) { state.profile.dayType = tw.dayType; state.profile.startDate = null; }
-        state.tweak = Object.assign({}, state.tweak, tw.cheaper ? { cheaper: true } : {}, tw.planB ? { planB: true } : {});
+        state.tweak = Object.assign({}, state.tweak, tw.cheaper ? { cheaper: true } : {}, tw.planB ? { planB: true } : {}, tw.roomLen ? { roomLen: Math.max(-2, Math.min(2, ((state.tweak || {}).roomLen || 0) + tw.roomLen)) } : {});
         if (tw.animator) state.animator = [...new Set([...(state.animator || []), tw.animator])];
       } else {
         state.profile = parseProfile(text, state.profile, opts.today, state.lastAsk);
