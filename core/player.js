@@ -28,7 +28,12 @@
       const line = raw.trim();
       if (!line) continue;
       const m = line.match(/^\[(.*)\]$/);
-      if (!m) { steps.push({ type: "speech", text: line }); continue; }
+      if (!m) {
+        // пометки внутри строки («[Придумано для демо] …») голос не читает
+        const said = line.replace(/\[[^\]]*\]\s*/g, "").trim();
+        if (said) steps.push({ type: "speech", text: said });
+        continue;
+      }
       const note = m[1].toLowerCase();
       let g;
       if ((g = note.match(/дыхание\s+(\d+(?:-\d+)+)/))) {
