@@ -265,7 +265,35 @@ const CFG = window.VP_CONFIG || {};
     if (!V.on) return convStart();
     if (V.paused) { V.paused = false; return startListening(); }
     if (V.state === "speaking" || V.state === "thinking") { S.turn = (S.turn || 0) + 1; stopSpeaking(); return startListening(); }
-    convStop();
+    // Нажатие во время речи гостя: микрофон выключаем, но сказанное до нажатия распознаём и отвечаем.
+    if (V.state === "listening" && V.heard && V.voicedMs >= MIN_VOICE_MS && V.ctx) {
+      const frames = V.buf, rate = V.ctx.sampleRate;
+      convStop();
+      return finishSpoken(frames, rate);
+    }
+    convStop(); // если идёт распознавание, endUtterance сам доведёт ответ до конца
+  }
+
+  async function finishSpoken(frames, rate) {
+    input.placeholder = "Распознаю сказанное…";
+    const { status, text } = await recognize(frames, rate);
+    input.placeholder = PLACEHOLDER;
+    if (status === "HEARD" && text) {
+      const cmd = commandOf(text);
+      if (cmd === "stop" || cmd === "pause" || cmd === "start") return;
+      if (cmd === "clear") return clearChat();
+      return ask(text);
+    }
+    say("Не расслышал, что вы сказали до нажатия. Повторите, пожалуйста, или напишите текстом.", "bot");
+  }
+
+  async function recognize(frames, rate) {
+    try {
+      const b64 = toWavBase64(frames, rate, 16000);
+      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "listen", resortId: S.resortId, audioMime: "audio/wav", audioBase64: b64 }) }), 30000);
+      const j = r.ok ? await r.json() : null;
+      return { status: (j && j.status) || "ERROR", text: ((j && j.text) || "").trim() };
+    } catch (e) { return { status: "ERROR", text: "" }; }
   }
 
   async function convStart() {
@@ -343,16 +371,15 @@ const CFG = window.VP_CONFIG || {};
     if (voiced < (during === "listening" ? MIN_VOICE_MS : 450)) return; // кашель, стук, короткий шум
     V.busy = true;
     if (during === "listening") setVoice("recognizing");
-    let text = "", status = "";
-    try {
-      const b64 = toWavBase64(frames, rate, 16000);
-      const r = await withTimeout(fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "listen", resortId: S.resortId, audioMime: "audio/wav", audioBase64: b64 }) }), 30000);
-      const j = r.ok ? await r.json() : null;
-      status = (j && j.status) || "ERROR"; text = ((j && j.text) || "").trim();
-    } catch (e) { status = "ERROR"; }
+    const { status, text } = await recognize(frames, rate);
     V.busy = false;
-    if (!V.on) return;
     const cmd = status === "HEARD" && text ? commandOf(text) : null;
+    if (!V.on) {
+      // гость выключил микрофон, пока шло распознавание: вопрос всё равно задаём
+      if (during === "listening" && status === "HEARD" && text && !cmd) await ask(text);
+      if (during === "listening" && cmd === "clear") clearChat();
+      return;
+    }
     if (cmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = false; return convStop("Хорошо, заканчиваем. Нажмите на микрофон, когда захотите продолжить."); }
     if (cmd === "pause") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = true; return startListening(); }
     if (cmd === "start") { V.paused = false; return startListening(); }
