@@ -880,6 +880,15 @@
     return { text: parts.join(" ").replace(/\s+/g, " ").trim(), fact: f || null };
   }
 
+  function isUnclear(snap, text) {
+    const t = norm(text);
+    if (/\?/.test(text) || tokens(t).length > 1) return false;
+    if (TOPIC_HINTS.some(([re]) => re.test(t)) || SYNONYMS.some(([re]) => re.test(t))) return false;
+    const P = prepare(snap);
+    for (const [, re] of P.keyRe) if (re.test(t)) return false;
+    return true;
+  }
+
   function respond(snap, state, text, opts = {}) {
     state = Object.assign({ profile: null, plan: null, awaiting: null, offerPlan: false, turns: 0, gaps: [] }, state || {});
     state.turns++;
@@ -957,6 +966,10 @@
       res.answer = res.direct.answer;
       res.facts = res.direct.facts || [];
       if (!state.plan && state.turns >= 2 && !state.offerPlan) { res.answer += " Собрать вам план поездки?"; state.offerPlan = true; }
+    } else if (isUnclear(snap, text)) {
+      // одно непонятное слово (часто ошибка распознавания речи): переспрашиваем, а не выдаём случайный факт
+      res.answer = `Не уверен, что понял «${String(text).trim().replace(/[.!]+$/, "")}». Спросите о курорте или попросите план, например: «где поесть?» или «хочу на выходные покататься».`;
+      res.clarify = true;
     } else {
       const found = searchFacts(snap, text);
       const best = found.hits[0];
