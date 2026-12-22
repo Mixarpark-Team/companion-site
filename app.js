@@ -456,6 +456,36 @@ const CFG = window.VP_CONFIG || {};
     }
   }
 
+  // ---------- установка на телефон ----------
+  // Браузер предлагает установку один раз (beforeinstallprompt). Мы сохраняем это событие и показываем
+  // постоянную кнопку: по нажатию вызываем системный диалог установки. В установленном приложении и во
+  // встраивании кнопки нет. На iPhone события нет: по кнопке показываем, как добавить на экран «Домой».
+  const installBtn = $("#installBtn");
+  let deferredInstall = null;
+  const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isMobile = isIOS || /android|mobile/i.test(navigator.userAgent);
+  function updateInstall() {
+    if (!installBtn) return;
+    installBtn.hidden = EMBED || isStandalone() || localStorage.getItem("vp.installed") === "1" || !(deferredInstall || isMobile);
+  }
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; localStorage.removeItem("vp.installed"); updateInstall(); });
+  window.addEventListener("appinstalled", () => { deferredInstall = null; localStorage.setItem("vp.installed", "1"); updateInstall(); say("Компаньон установлен. Его значок теперь на экране телефона.", "bot"); });
+  async function onInstall() {
+    if (deferredInstall) {
+      const ev = deferredInstall; deferredInstall = null;
+      ev.prompt();
+      const choice = await ev.userChoice.catch(() => null);
+      if (choice && choice.outcome === "accepted") { localStorage.setItem("vp.installed", "1"); }
+      updateInstall();
+      return;
+    }
+    if (isIOS) say("Чтобы установить Компаньон на iPhone: нажмите «Поделиться» внизу Safari (квадрат со стрелкой вверх), затем «На экран «Домой»» и «Добавить».", "bot");
+    else say("Чтобы установить Компаньон: откройте меню браузера (три точки справа вверху) и выберите «Установить приложение» или «Добавить на главный экран».", "bot");
+  }
+  if (installBtn) installBtn.onclick = onInstall;
+  updateInstall();
+
   // ---------- запуск ----------
   async function init() {
     loadCachedSnapshots();
