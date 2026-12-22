@@ -1,6 +1,6 @@
 /* Офлайн: приложение и снимки курортов кешируются при первом заходе.
  * Снимок обновляется «сначала сеть, потом кеш», оболочка — «сначала кеш». */
-const VERSION = "vp-2026-12-22-7";
+const VERSION = "vp-2026-12-22-8";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "core/engine.js", "manifest.webmanifest", "icon.svg", "snapshots/ergaki.js", "snapshots/zolotaya-dolina.js"];
 
 self.addEventListener("install", (e) => {

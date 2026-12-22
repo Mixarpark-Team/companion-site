@@ -299,6 +299,8 @@
     const question = /^(где|что|как|сколько|можно ли|есть ли|во сколько|до скольки|когда|какой|какая|какие)(?![а-яё])/.test(t) || /можно ли|есть ли/.test(t);
     if (/(спланир|собери|составь|план поездки|план на)/.test(t)) return "plan";
     if (!question && /(поездк|план|маршрут на|на выходные|на \S+ (дн|день)|(один|одного|два|два|три|пару) (дн|день)|научиться катат|приехать|поехать|едем|едет|хочу (на|в) |хотим|покатат|отдохн)/.test(t)) return "plan";
+    // во время наводящих вопросов вопрос гостя о курорте — это вопрос, а не ответ
+    if (state && state.awaiting === "profile" && (state.engageAsked || []).length && (question || /\?\s*$/.test(t)) && !/(доехать|добраться|ехать|дорог)/.test(t)) return "fact";
     if (state && state.awaiting === "profile") return "plan";
     if (/^(да|давай|собери|ок|окей|хорошо|конечно)(?![а-яё])/.test(t) && state && state.offerPlan) return "plan";
     return "fact";
@@ -858,6 +860,25 @@
     when: "Когда хотите поехать: в выходные, в будни или в конкретные даты?",
     days: "На сколько дней: на день, на два или на три?",
   };
+  // Наводящие вопросы перед первым планом: по одному, коротко, не больше трёх; «неважно» или «собери» сразу даёт план.
+  const ENGAGE = {
+    interests: "Что для вас главное в этой поездке: склон, отдых с баней и спа, впечатления для детей или всего понемногу?",
+    from: "Откуда поедете? Подскажу дорогу и время в пути, и план начнётся с вашего приезда.",
+    wish: "Есть повод или особое желание? Например, первый раз на склоне, день рождения, романтический вечер или просто выспаться.",
+  };
+  const SKIP_RE = /(не\s*важно|неважно|без разницы|всё равно|все равно|собери|давай план|просто план|сразу план|пропуст|нет повода|ничего особ|нет,? спасибо|^нет[.!]?$)/;
+
+  // Как доехать: строка про город гостя и главный факт курорта о дороге.
+  function travelNote(snap, profile) {
+    const parts = [];
+    const c = profile.fromCity ? (snap.resort.cities || []).find((x) => norm(x.name).startsWith(profile.fromCity.slice(0, 5))) : null;
+    if (c && (c.km || c.minutes)) parts.push(`От ${c.name.replace(/^Санкт-Петербург$/, "Петербурга").replace(/^(Абакан|Красноярск|Кызыл)$/, "$1а")} ${c.km ? "около " + c.km + " км" : ""}${c.km && c.minutes ? ", " : ""}${c.minutes ? "примерно " + (c.minutes >= 90 ? (Math.round(c.minutes / 6) / 10 + " ч").replace(".", ",") : c.minutes + " мин") + " в пути" : ""}.`);
+    const rank = (x) => (/-RES-001/.test(x.objectId || "") ? 3 : /-(DST|ORG)-001/.test(x.objectId || "") ? 1 : 0);
+    const f = (snap.facts || []).filter((x) => /добрат|доехат|доех/i.test(x.topic || "") && x.text && x.text.length > 40)
+      .sort((a, b) => (rank(b) - rank(a)) || b.text.length - a.text.length)[0];
+    if (f) { const t = f.text.replace(/^[^.]*«[^»]+»\.\s*/, "").split(/(?<=\.)\s/).slice(0, 3).join(" "); parts.push(t); }
+    return { text: parts.join(" ").replace(/\s+/g, " ").trim(), fact: f || null };
+  }
 
   function respond(snap, state, text, opts = {}) {
     state = Object.assign({ profile: null, plan: null, awaiting: null, offerPlan: false, turns: 0, gaps: [] }, state || {});
@@ -890,10 +911,32 @@
       if (!p.adults && !(p.kids || []).length) missing.push("who");
       if (!p.days && !p.dayType) missing.push("days");
       if ((p.kids || []).some((k) => k == null)) missing.push("who");
+      // ответ на наводящий вопрос: запоминаем повод или пожелание своими словами гостя
+      if (intent === "plan" && state.engageAsked && state.engageAsked.length && state.awaiting === "profile") {
+        const lastQ = state.engageAsked[state.engageAsked.length - 1];
+        if (SKIP_RE.test(norm(text))) state.engageDone = true;
+        else if (lastQ === "wish") p.wish = text.slice(0, 200);
+      }
+      const askTravel = /(как (лучше )?(доехать|добраться|ехать|проехать)|на ч[её]м (ехать|добираться)|дорог[ау]|маршрут до)/.test(norm(text));
+      let engage = null;
+      if (!missing.length && intent === "plan" && !opts.noEngage && !state.plan && !state.engageDone) {
+        const asked = state.engageAsked || [];
+        if (asked.length < 3) {
+          const onlyKids = !(p.interests || []).some((i) => i !== "kids");
+          engage = [onlyKids && "interests", !p.fromCity && (snap.resort.cities || []).length && "from", !p.wish && "wish"].find((k) => k && !asked.includes(k)) || null;
+        }
+      }
       if (missing.length && (state.askedCount || 0) < 3) {
         state.askedCount = (state.askedCount || 0) + 1;
         state.awaiting = "profile";
         res.answer = QUESTIONS[missing[0]];
+      } else if (engage) {
+        state.engageAsked = [...(state.engageAsked || []), engage];
+        state.awaiting = "profile";
+        let pre = "";
+        if (askTravel && p.fromCity) { const tn = travelNote(snap, p); if (tn.text) { pre = "Дорога: " + tn.text + " "; state.travelTold = true; res.travel = tn.text; } }
+        res.answer = pre + ENGAGE[engage];
+        res.engage = engage;
       } else {
         if (!p.days) p.days = 2;
         if (!p.adults) p.adults = 2;
@@ -902,6 +945,13 @@
         state.plan = plan; state.awaiting = null; state.offerPlan = false;
         res.plan = plan; res.discoveries = plan.discoveries || [];
         res.answer = describePlan(plan);
+        res.context = [];
+        if (askTravel || (p.fromCity && !state.travelTold)) {
+          const tn = travelNote(snap, p);
+          if (tn.text) { res.answer += " Дорога: " + tn.text; state.travelTold = true; res.travel = tn.text;
+            if (tn.fact) res.context.push({ objectId: tn.fact.objectId, topic: tn.fact.topic, text: tn.fact.text, status: tn.fact.status }); }
+        }
+        if (p.wish) res.context.push({ topic: "Повод и пожелание гостя", text: p.wish });
       }
     } else if ((res.direct = directAnswer(snap, text, opts))) {
       res.answer = res.direct.answer;

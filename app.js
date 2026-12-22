@@ -231,10 +231,19 @@ const CFG = window.VP_CONFIG || {};
   // Запись — WAV 16 кГц моно, кодируется в браузере, поэтому одинаково работает в Chrome, Safari и на iPhone.
   const PAUSE_MS = 2200, MIN_VOICE_MS = 350, MAX_UTTER_MS = 30000, IDLE_MS = 120000;
   const STOP_RE = /^(стоп|хватит|всё|все|пока|закончим|заканчиваем|выключись|спасибо,? (всё|все|хватит|пока))[.!]?$/i;
-  const V = { on: false, state: "off", stream: null, ctx: null, src: null, proc: null, buf: [], heard: false, voicedMs: 0, lastVoice: 0, idleSince: 0, noise: 0.004, errors: 0 };
+  // Голосовые команды: «пауза», «стоп», «очистить», «начать». Пока Компаньон рассказывает, микрофон
+  // слушает только команды (короткие фразы), остальное считается эхом динамика и не обрабатывается.
+  const CMD = [
+    ["pause", /^(пауза|поставь на паузу|подожди|погоди|постой|секунду|минуту|стой)[.!]?$/i],
+    ["stop", STOP_RE],
+    ["clear", /^(очисти(ть)?|сотри|начн[её]м заново|начать заново|новый разговор)([\s,]+(весь|наш|этот|всю))?([\s,]+(разговор|диалог|историю|переписку|чат))?[.!]?$/i],
+    ["start", /^(начать|начни|начинай|продолжай|продолжить|продолжим|поехали|старт|дальше|слушай)[.!]?$/i],
+  ];
+  const commandOf = (t) => { const x = String(t).trim().toLowerCase().replace(/ё/g, "е").replace(/[«»"]/g, ""); for (const [k, re] of CMD) if (re.test(x)) return k; return null; };
+  const V = { on: false, state: "off", paused: false, busy: false, stream: null, ctx: null, src: null, proc: null, buf: [], heard: false, voicedMs: 0, lastVoice: 0, idleSince: 0, noise: 0.004, errors: 0 };
   const voiceLine = $("#voiceLine");
   const PLACEHOLDER = input.placeholder;
-  const VOICE_TEXT = { listening: "Слушаю. Говорите, я дождусь паузы", recognizing: "Распознаю…", thinking: "Думаю над ответом…", speaking: "Рассказываю. Нажмите на микрофон, чтобы перебить" };
+  const VOICE_TEXT = { listening: "Слушаю. Говорите, я дождусь паузы", recognizing: "Распознаю…", thinking: "Думаю над ответом…", speaking: "Рассказываю. Скажите «пауза» или «стоп», или нажмите на микрофон", paused: "Пауза. Скажите «начать», чтобы продолжить, или «стоп»" };
   function setVoice(state) {
     V.state = state;
     micBtn.classList.toggle("rec", V.on);
@@ -248,6 +257,7 @@ const CFG = window.VP_CONFIG || {};
   function onMic() {
     unlockAudio();
     if (!V.on) return convStart();
+    if (V.paused) { V.paused = false; return startListening(); }
     if (V.state === "speaking" || V.state === "thinking") { S.turn = (S.turn || 0) + 1; stopSpeaking(); return startListening(); }
     convStop();
   }
@@ -269,12 +279,12 @@ const CFG = window.VP_CONFIG || {};
     V.proc.onaudioprocess = onFrame;
     V.src.connect(V.proc); V.proc.connect(V.ctx.destination);
     V.on = true; V.errors = 0;
-    if (!S.voiceHint) { S.voiceHint = true; say("Беседа включена. Говорите спокойно, паузы не страшны: я отвечу, когда вы замолчите на пару секунд. Чтобы закончить, нажмите на микрофон или скажите «стоп».", "bot"); }
+    if (!S.voiceHint) { S.voiceHint = true; say("Беседа включена. Говорите спокойно, паузы не страшны: я отвечу, когда вы замолчите на пару секунд. Команды голосом: «пауза», «начать», «очистить», «стоп».", "bot"); }
     startListening();
   }
 
   function convStop(note) {
-    V.on = false;
+    V.on = false; V.paused = false; V.busy = false;
     try { V.proc && (V.proc.onaudioprocess = null, V.proc.disconnect()); } catch (e) {}
     try { V.src && V.src.disconnect(); } catch (e) {}
     try { V.stream && V.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
@@ -284,38 +294,49 @@ const CFG = window.VP_CONFIG || {};
     if (note) say(note, "bot");
   }
 
+  function resetBuf() { V.buf = []; V.heard = false; V.voicedMs = 0; V.idleSince = Date.now(); }
   function startListening() {
     if (!V.on) return;
-    V.buf = []; V.heard = false; V.voicedMs = 0; V.idleSince = Date.now();
-    setVoice("listening");
+    resetBuf();
+    setVoice(V.paused ? "paused" : "listening");
   }
-  function resumeListening() { if (V.on && V.state !== "listening") startListening(); }
+  function resumeListening() { if (V.on && V.state !== "listening" && V.state !== "paused") startListening(); }
 
   function onFrame(e) {
     const out = e.outputBuffer.getChannelData(0); out.fill(0);
-    if (!V.on || V.state !== "listening") return;
+    const st = V.state;
+    if (!V.on || V.busy || !(st === "listening" || st === "speaking" || st === "paused")) return;
     const x = e.inputBuffer.getChannelData(0);
     let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
     const frameMs = (x.length / V.ctx.sampleRate) * 1000;
     const now = performance.now();
-    const thr = Math.max(0.012, V.noise * 3.5);
+    const speaking = st === "speaking";
+    const thr = speaking ? Math.max(0.035, V.noise * 7) : Math.max(0.012, V.noise * 3.5);
     if (rms > thr) { V.heard = true; V.voicedMs += frameMs; V.lastVoice = now; }
-    else if (!V.heard) V.noise = V.noise * 0.9 + rms * 0.1;
+    else if (!V.heard && !speaking) V.noise = V.noise * 0.9 + rms * 0.1;
     V.buf.push(new Float32Array(x));
     if (!V.heard) {
       while (V.buf.length * frameMs > 700) V.buf.shift(); // полсекунды до начала речи
-      if (Date.now() - V.idleSince > IDLE_MS) convStop("Беседа на паузе. Нажмите на микрофон, когда захотите продолжить.");
+      if (st === "listening" && Date.now() - V.idleSince > IDLE_MS) convStop("Беседа на паузе. Нажмите на микрофон, когда захотите продолжить.");
       return;
     }
-    if (now - V.lastVoice > PAUSE_MS || V.buf.length * frameMs > MAX_UTTER_MS) endUtterance();
+    const len = V.buf.length * frameMs;
+    if (speaking || st === "paused") {
+      // команды короткие: ждём паузу 0,9 с, длинную речь во время рассказа отбрасываем
+      if (len > 4000) return resetBuf();
+      if (now - V.lastVoice > 900) endUtterance();
+      return;
+    }
+    if (now - V.lastVoice > PAUSE_MS || len > MAX_UTTER_MS) endUtterance();
   }
 
   async function endUtterance() {
-    const frames = V.buf, voiced = V.voicedMs, rate = V.ctx.sampleRate;
-    V.buf = [];
-    if (voiced < MIN_VOICE_MS) return startListening(); // кашель, стук, короткий шум
-    setVoice("recognizing");
+    const frames = V.buf, voiced = V.voicedMs, rate = V.ctx.sampleRate, during = V.state;
+    resetBuf();
+    if (voiced < (during === "listening" ? MIN_VOICE_MS : 450)) return; // кашель, стук, короткий шум
+    V.busy = true;
+    if (during === "listening") setVoice("recognizing");
     let text = "", status = "";
     try {
       const b64 = toWavBase64(frames, rate, 16000);
@@ -323,10 +344,16 @@ const CFG = window.VP_CONFIG || {};
       const j = r.ok ? await r.json() : null;
       status = (j && j.status) || "ERROR"; text = ((j && j.text) || "").trim();
     } catch (e) { status = "ERROR"; }
+    V.busy = false;
     if (!V.on) return;
+    const cmd = status === "HEARD" && text ? commandOf(text) : null;
+    if (cmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = false; return convStop("Хорошо, заканчиваем. Нажмите на микрофон, когда захотите продолжить."); }
+    if (cmd === "pause") { S.turn = (S.turn || 0) + 1; stopSpeaking(); V.paused = true; return startListening(); }
+    if (cmd === "start") { V.paused = false; return startListening(); }
+    if (cmd === "clear") { S.turn = (S.turn || 0) + 1; V.paused = false; clearChat(); return startListening(); }
+    if (during !== "listening") { if (V.state === "recognizing") startListening(); return; } // во время рассказа и паузы — только команды
     if (status === "HEARD" && text) {
       V.errors = 0;
-      if (STOP_RE.test(text)) return convStop("Хорошо, заканчиваем. Нажмите на микрофон, когда захотите продолжить.");
       await ask(text);
       return resumeListening();
     }
@@ -390,6 +417,9 @@ const CFG = window.VP_CONFIG || {};
   async function ask(q) {
     input.value = "";
     unlockAudio();
+    const tcmd = commandOf(q);
+    if (tcmd === "pause" || tcmd === "stop") { S.turn = (S.turn || 0) + 1; stopSpeaking(); if (tcmd === "stop" && V.on) convStop(); else if (V.on) { V.paused = true; startListening(); } return; }
+    if (tcmd === "start" && V.on) { V.paused = false; startListening(); return; }
     if (CLEAR_RE.test(q.trim()) && /(очист|сотри|удали|забудь|заново|новый)/i.test(q) && /(разговор|диалог|истори|переписк|чат|заново|новый)/i.test(q)) { clearChat(); return; }
     say(q, "me");
     const t0 = performance.now();
