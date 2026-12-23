@@ -692,8 +692,25 @@ const CFG = window.VP_CONFIG || {};
     if (!restoreChat()) greet();
     emit("ready", { resortId: S.resortId, resorts: Object.keys(window.SNAPSHOTS || {}) });
     probeServer();
+    startDemoGuest();
     refreshSnapshots();
     if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  // Демо-гости (состав от 14.12): ссылка ?demo=family начинает чистый разговор с первой фразы этого гостя.
+  const DEMO_GUESTS = {
+    family: "Мы семьёй на выходные с ночёвкой, нам по 43 года, дети 8 и 16 лет, едем из Петербурга, хотим покататься и чтобы детям было интересно, предложи сценарий",
+    couple: "Мы пара, нам 33 и 35, без детей, на выходные с ночёвкой из Петербурга, хотим кататься, баню и романтический ужин, предложи сценарий",
+    mom: "Я мама, мне 38, еду с сыном 12 лет на два дня с ночёвкой из Петербурга, он катается, я хочу отдохнуть в спа, предложи сценарий",
+    solo: "Мне 26, еду одна на два дня с ночёвкой из Петербурга, люблю кататься, вкусно поесть и хорошо выспаться, предложи сценарий",
+    friends: "Нас четверо друзей, две девушки и два парня, по 30 лет, на выходные с ночёвкой из Петербурга, катаемся, баня, вечером потусить, предложи сценарий",
+  };
+  function startDemoGuest() {
+    const key = params.get("demo");
+    if (!key || !DEMO_GUESTS[key]) return;
+    try { const u = new URL(location.href); u.searchParams.delete("demo"); history.replaceState(null, "", u); } catch (e) {}
+    try { localStorage.removeItem(chatKey()); } catch (e) {}
+    S.state = null; S.history = []; LOG = []; chat.innerHTML = ""; greet();
+    setTimeout(() => ask(DEMO_GUESTS[key]), 300);
   }
   function greet() {
     const s = snap();

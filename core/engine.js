@@ -273,7 +273,7 @@
     }
 
     // интересы
-    if (/кат(ать|аться|аемся|ание)|лыж|сноуборд|склон|горнолыж|покатат/.test(t)) addI("ski");
+    if (/кат(ать|аться|аемся|ание|ается|аются|аюсь)|лыж|сноуборд|склон|горнолыж|покатат/.test(t)) addI("ski");
     if (/бан[яиюе]|парил|чан|купел/.test(t)) { addI("banya"); addI("relax"); }
     if (/отдохн|восстанов|расслаб|спа(?![а-яё])|spa|бассейн|релакс|перезагруз/.test(t)) addI("relax");
     if (p.kids.length || (/детск|ребен|дет[ие]й/.test(t) && !/без (дет|ребен)/.test(t))) addI("kids");
@@ -282,6 +282,8 @@
     if (/вкусно (по)?есть|поесть вкусно|вкусн\w* (еда|кухн)|гастро|кухн|гурман|ресторан|вин[оау](?![а-яё])|винн|выпить|бокал/.test(t)) addI("food");
     if (/вин[оау](?![а-яё])|винн|бокал/.test(t)) p.wine = true;
     if (/выспат|хорош\w* сон|крепк\w* сон|(?<![а-яё])сон(?![а-яё])|спать/.test(t)) { p.sleep = true; addI("relax"); }
+    if (/романт|годовщин|свидани|медовый|предложение руки/.test(t)) { p.romance = true; addI("food"); if (!p.wish) p.wish = /годовщин/.test(t) ? "годовщина" : "романтический вечер"; }
+    if (/(чтобы|чтоб) (детям|ребенку|ребёнку|сыну|дочке) было интересно|детям интересно|для детей/.test(t)) addI("kids");
     if (/активн\w* спортсмен|спортсмен|много катаюсь|хорошо катаюсь|катаюсь (давно|много|уверенно)|опытн|упор\w* (на )?(активн\w* )?катан|активн\w* катан|накататься|откатать/.test(t)) { p.skiLevel = "strong"; addI("ski"); if (p.beginner == null) p.beginner = false; }
     const ageM = t.match(/мне\s+(\d{2})(?:\s*(?:год|лет))?/);
     if (ageM && +ageM[1] >= 18 && +ageM[1] < 100) p.age = +ageM[1];
@@ -864,17 +866,23 @@
 
   // ---------- сценарий: портрет гостя и почему каждый пункт подходит именно ему ----------
   function portraitOf(p) {
-    const who = p.adults === 1 && !(p.kids || []).length ? "вы едете один" : (p.kids || []).length ? `${p.adults} взр. и ${p.kids.length} ${plural(p.kids.length, "ребёнок", "ребёнка", "детей")}` : `вас ${p.adults}`;
+    const kids = (p.kids || []).filter((k) => k != null);
+    const who = p.adults === 1 && !(p.kids || []).length ? "вы едете в одиночку"
+      : (p.kids || []).length ? `${p.adults === 1 ? "вы" : p.adults + " взрослых"} и ${p.kids.length === 1 ? "ребёнок" : p.kids.length + " " + plural(p.kids.length, "ребёнок", "ребёнка", "детей")}${kids.length ? " " + kids.join(" и ") + " " + plural(kids[kids.length - 1], "год", "года", "лет") : ""}`
+      : p.adults === 2 ? (p.romance ? "вы вдвоём, романтическая поездка" : "вы вдвоём") : `компания из ${p.adults} человек`;
     const bits = [who + (p.adultsAssumed ? " (так я понял, поправьте)" : "")];
-    if (p.age) bits.push(`${p.age} ${plural(p.age, "год", "года", "лет")}`);
+    if (p.age) bits.push(`вам ${p.age}`);
     if (p.skiLevel === "strong") bits.push("катаетесь много и уверенно");
     else if (p.beginner) bits.push("только начинаете кататься");
     const likes = [];
     if ((p.interests || []).includes("food")) likes.push(p.wine ? "вкусную еду и вино" : "вкусную еду");
     if ((p.interests || []).includes("party")) likes.push("вечер в компании");
+    if ((p.interests || []).includes("banya")) likes.push("баню");
+
     if (p.sleep) likes.push("хороший сон");
     else if ((p.interests || []).includes("relax")) likes.push("расслабиться после склона");
     if (likes.length) bits.push("цените " + likes.join(", "));
+    if ((p.interests || []).includes("kids") && (p.kids || []).length) bits.push("важно, чтобы детям было интересно");
     if (p.wish && !(p.said || []).some((x) => x.slice(0, 30) === String(p.wish).replace(/\s+/g, " ").trim().slice(0, 30))) bits.push("повод: " + p.wish.slice(0, 80));
     return bits.join(", ");
   }
@@ -885,12 +893,14 @@
       let w = null;
       if (it.kind === "ski" && !/после обеда/.test(it.name)) w = p.skiLevel === "strong" ? (toMin(it.time) < 11 * 60 ? "утро на склоне, пока трасса свежая: вы много катаетесь" : "склон с открытия и до вечера: вы много катаетесь") : p.beginner ? "склон в спокойном темпе, первый день с инструктором" : "катание с утра, пока меньше людей";
       else if (it.kind === "wellness") w = p.sleep ? "после катания: прогреться и снять нагрузку, чтобы крепко спать" : "после катания: восстановиться";
+      else if (it.meal === "ужин" && p.romance) w = "ужин вдвоём без спешки: ваш романтический вечер";
       else if (it.meal === "ужин") w = has("food") ? (p.wine ? "ужин без спешки, с бокалом вина: вы любите вкусно поесть" : "ужин без спешки: вы любите вкусно поесть") : "ужин рядом с номером";
       else if (it.kind === "animator" && it.roomProgram === "recharge") w = "между баней и ужином: взбодриться, чтобы вечер был весёлым";
       else if (it.kind === "animator" && it.roomProgram === "sleep") w = p.sleep ? `перед сном, ${it.roomLength} минут: дыхание и тишина, вы просили хороший сон` : `после вечерней программы, ${it.roomLength} минут, чтобы быстро уснуть`;
       else if (it.kind === "animator" && it.roomProgram === "recover") w = `перед сном, ${it.roomLength} минут: ноги, спина и дыхание после склона`;
       else if (it.kind === "animator") w = "перед сном: итоги дня";
       else if ((it.kind === "activity" || it.kind === "event") && has("party")) w = "вечер в компании: вы любите повеселиться";
+      else if ((it.kind === "kids" || it.kind === "activity" || it.kind === "lesson") && (p.kids || []).length) w = it.kind === "lesson" ? "занятие с инструктором, чтобы первый день на склоне прошёл уверенно" : "чтобы детям было интересно";
       if (w) { it.why = w; if (!why.some((x) => x.startsWith(it.name.replace(/ \(после обеда\)/, "")))) why.push(`${it.name.replace(/ \(после обеда\)/, "")}: ${w}.`); }
     }
     plan.portrait = portraitOf(p);
@@ -918,7 +928,7 @@
     out.push(`Всего около ${rub(t.total)}${t.estimated ? `, из них ${rub(t.estimated)} оценка` : ""}.`);
     for (const w of plan.warnings || []) out.push(w);
     for (const dsc of (plan.discoveries || []).slice(0, 1)) out.push(dsc.text);
-    const next = p.adultsAssumed ? "Подскажите, вы едете один или с кем-то?" : !p.fromCity ? "Откуда поедете? Начну сценарий с дороги." : !p.wish ? "Есть повод для поездки? Под него можно сделать особый вечер." : "Что поменять?";
+    const next = p.adultsAssumed ? "Подскажите, вы едете в одиночку или с кем-то?" : !p.fromCity ? "Откуда поедете? Начну сценарий с дороги." : !p.wish ? "Есть повод для поездки? Под него можно сделать особый вечер." : "Что поменять?";
     out.push(next);
     return out.join(" ");
   }
@@ -1078,7 +1088,7 @@
       const askTravel = /(как (лучше )?(доехать|добраться|ехать|проехать)|на ч[её]м (ехать|добираться)|дорог[ау]|маршрут до)/.test(norm(text));
       let engage = null;
       // прямая просьба о сценарии, когда о госте уже достаточно известно: собираем сразу, уточнение — в конце ответа
-      const rich = p.days && !p.adultsAssumed && (p.interests || []).filter((i) => i !== "kids").length >= 2;
+      const rich = p.days && !p.adultsAssumed;
       if (rich && (SCEN_RE.test(norm(text)) || /(собери|составь|спланир)/.test(norm(text)))) state.engageDone = true;
       if (!missing.length && intent === "plan" && !opts.noEngage && !state.plan && !state.engageDone) {
         const asked = state.engageAsked || [];
@@ -1112,7 +1122,7 @@
           { topic: "Почему так", text: plan.why.join(" ") }];
         if (askTravel || (p.fromCity && !state.travelTold)) {
           const tn = travelNote(snap, p);
-          if (tn.text) { res.answer += " Дорога: " + tn.text; state.travelTold = true; res.travel = tn.text;
+          if (tn.text) { const qi = res.answer.lastIndexOf(" ", res.answer.length - 2); const m = res.answer.match(/^(.*[.!])\s+([^.!?]*\?)$/s); res.answer = m ? `${m[1]} Дорога: ${tn.text} ${m[2]}` : res.answer + " Дорога: " + tn.text; state.travelTold = true; res.travel = tn.text;
             if (tn.fact) res.context.push({ objectId: tn.fact.objectId, topic: tn.fact.topic, text: tn.fact.text, status: tn.fact.status }); }
         }
         if (p.wish) res.context.push({ topic: "Повод и пожелание гостя", text: p.wish });
