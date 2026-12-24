@@ -40,7 +40,7 @@
     ["Знакомы", "{n}: как давно вы знакомы и как это началось?", "«Дружим с института, двадцать лет»"],
     ["Частота", "{n}: как часто вы видитесь?", "«Раз в месяц»"],
     ["Где_встречаемся", "{n}: где вы обычно видитесь?", "«У него на даче или созваниваемся»"],
-    ["Важность", "{n}: насколько это важный для вас человек, от 1 до 5, и почему?", "«Пять: с ним я обсуждаю все решения»"],
+    ["Важность", "{n}: насколько это важный для вас человек, от 1 до 5, и почему?", "«Пять: обсуждаю с этим человеком все решения»"],
     ["Полезен_мне", "{n}: чем помогает вам, что значит в вашей жизни?", "«Поддерживает, когда трудно»"],
     ["Я_полезен", "{n}: чем вы полезны этому человеку?", "«Помогаю с маркетингом его школы»"],
     ["Через", "{n}: с кем может вас свести?", "«Знаком с директором курорта»"],
@@ -70,7 +70,42 @@
   const normT = (v) => String(v || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
   /** Ответ анкеты «Цели» → отдельные цели: по строкам, «;», нумерации и предложениям. */
   function splitGoals(text) {
-    return String(text || "").split(/\n+|;\s*|\s*\d+[.)]\s+|\.\s+(?=[А-ЯЁA-Z])/).map((x) => x.replace(/^[-–—•\s]+|[.\s]+$/g, "").trim()).filter((x) => x.length >= 4);
+    return String(text || "").split(/\n+|;\s*|\s*\d+[.)]\s+|\.\s+(?=[А-ЯЁA-Z])/).map((x) => goalTitle(x.replace(/^[-–—•\s]+|[.\s]+$/g, ""))).filter((x) => x.length >= 4);
+  }
+  /** «Цель: …», «Моя цель — …» → название без слова «цель» (замечание 25 повторного теста). */
+  function goalTitle(x) {
+    const s0 = String(x || "").trim(), t = s0.replace(/^(моя\s+|главная\s+)?цель(\s*№?\s*\d+)?\s*[:—–-]\s*/i, "").trim();
+    return t === s0 ? t : t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  // Срок цели словами: «за три месяца», «через месяц», «в течение года», «до 1 марта», «к 15.03», «к концу года».
+  const MONTHS_GEN = ["январ", "феврал", "март", "апрел", "ма[яй]", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"];
+  const NUM_WORDS = { один: 1, одну: 1, одна: 1, два: 2, две: 2, пару: 2, пара: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, двенадцать: 12 };
+  const iso = (d) => d.toISOString().slice(0, 10);
+  /** Дата срока по тексту цели; base — от какой даты считать «через месяц» (дата записи или публикации). null, если срока нет. */
+  function deadlineOf(text, base) {
+    const t = String(text || "").toLowerCase().replace(/ё/g, "е");
+    const b = new Date((/^\d{4}-\d{2}-\d{2}/.test(String(base || "")) ? String(base).slice(0, 10) : new Date().toISOString().slice(0, 10)) + "T00:00:00Z");
+    const m0 = t.match(/(^|\D)(\d{4}-\d{2}-\d{2})/); if (m0) return m0[2];
+    const future = (d) => { if (d < b) d.setUTCFullYear(d.getUTCFullYear() + 1); return iso(d); };
+    const m1 = t.match(/(?:^|[^\p{L}])(?:до|к|по)\s+(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?/u);
+    if (m1) { const y = m1[3] ? (m1[3].length === 2 ? 2000 + Number(m1[3]) : Number(m1[3])) : b.getUTCFullYear(); const d = new Date(Date.UTC(y, Number(m1[2]) - 1, Number(m1[1]))); return m1[3] ? iso(d) : future(d); }
+    const m2 = t.match(new RegExp("(?:^|[^\\p{L}])(?:до|к|по)\\s+(\\d{1,2})\\s+(" + MONTHS_GEN.join("|") + ")", "u"));
+    if (m2) { const mi = MONTHS_GEN.findIndex((x) => new RegExp("^" + x).test(m2[2])); return future(new Date(Date.UTC(b.getUTCFullYear(), mi, Number(m2[1])))); }
+    const SEASON = [[/(за|до конца|к концу)\s+зим|к весне/, 1, 28], [/(за|до конца|к концу)\s+весн|к лету/, 4, 31], [/(за|до конца|к концу)\s+лет[оа]|к осени/, 7, 31], [/(за|до конца|к концу)\s+осен|к зиме/, 10, 30]];
+    for (const [re, mo, day] of SEASON) if (re.test(t)) return future(new Date(Date.UTC(b.getUTCFullYear(), mo, day)));
+    if (/к концу года|до конца года/.test(t)) return b.getUTCFullYear() + "-12-31";
+    if (/к концу месяца|до конца месяца/.test(t)) return iso(new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + 1, 0)));
+    if (/(за|через|в течение|в течении)\s+полгода/.test(t)) { const d = new Date(b); d.setUTCMonth(d.getUTCMonth() + 6); return iso(d); }
+    const m3 = t.match(/(?:^|[^\p{L}])(за|через|в течение|в течении)\s+(?:(\d+|[а-я]+)\s+)?(дн|день|дня|недел|месяц|год|года|лет)/u);
+    if (m3) {
+      const n = m3[2] ? (/^\d+$/.test(m3[2]) ? Number(m3[2]) : NUM_WORDS[m3[2]]) : 1;
+      if (!n) return null;
+      const d = new Date(b), u = m3[3];
+      if (/^д/.test(u)) d.setUTCDate(d.getUTCDate() + n); else if (/^недел/.test(u)) d.setUTCDate(d.getUTCDate() + 7 * n);
+      else if (/^месяц/.test(u)) d.setUTCMonth(d.getUTCMonth() + n); else d.setUTCFullYear(d.getUTCFullYear() + n);
+      return iso(d);
+    }
+    return null;
   }
   function publish(base, opts = {}) {
     const owner = opts.owner || base.owner;
@@ -172,8 +207,8 @@
     // ---------- цели (SMART) ----------
     const goals = [];
     for (const r of isOwner ? rows("ЦЕЛИ") : []) {
-      const title = s(r["Цель"]);
-      const g = { id: r["ID"], title, S: s(r["S"]), M: s(r["M"]), A: s(r["A"]), R: s(r["R"]), T: s(r["T"]), deadline: dateOf(r["T"]), status: s(r["Статус"]) };
+      const title = goalTitle(s(r["Цель"]));
+      const g = { id: r["ID"], title, S: s(r["S"]), M: s(r["M"]), A: s(r["A"]), R: s(r["R"]), T: s(r["T"]), deadline: dateOf(r["T"]) || deadlineOf(r["T"], dateOf(r["Создана"]) || opts.now) || deadlineOf(title, dateOf(r["Создана"]) || opts.now), status: s(r["Статус"]) };
       goals.push(g);
       nodes.push({ id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: g.deadline } });
       links.push({ id: `L-${g.id}`, from: owner, to: g.id, type: "plans", status: "со слов", facet: "Эксперт", source: "ЦЕЛИ" });
@@ -187,11 +222,11 @@
     if (isOwner) for (const r of rows("СРЕДА").filter((x) => s(x["Слот"]) === "goals")) {
       splitGoals(s(r["Значение"])).forEach((title, i) => {
         if (goals.some((g) => normT(g.title) === normT(title))) return;     // уже перенесена в лист ЦЕЛИ
-        const g = { id: `G-S-${s(r["ID_факта"]) || "x"}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: null, status: "в работе", origin: { sheet: "СРЕДА", id: s(r["ID_факта"]) } };
+        const g = { id: `G-S-${s(r["ID_факта"]) || "x"}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: deadlineOf(title, dateOf(r["Создан"]) || opts.now), status: "в работе", origin: { sheet: "СРЕДА", id: s(r["ID_факта"]) } };
         goals.push(g);
-        nodes.push({ id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: groupOf(r["Статус"]), attrs: { deadline: null } });
+        nodes.push({ id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: groupOf(r["Статус"]), attrs: { deadline: g.deadline } });
         links.push({ id: `L-${g.id}`, from: owner, to: g.id, type: "plans", status: groupOf(r["Статус"]), facet: "Эксперт", source: "СРЕДА.goals" });
-        addFact(g.id, "goal", `Цель: ${title}`, groupOf(r["Статус"]), { sheet: "СРЕДА", id: s(r["ID_факта"]) });
+        addFact(g.id, "goal", `Цель: ${title}${g.deadline ? `, срок ${g.deadline.split("-").reverse().join(".")}` : ""}`, groupOf(r["Статус"]), { sheet: "СРЕДА", id: s(r["ID_факта"]) });
         SMART.forEach(([k, q], j) => gaps.push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: q.replace("%", title), hint: "SMART", priority: 3 + j }));
       });
     }
@@ -218,5 +253,5 @@
   }
 
 
-  return { publish, toGraph, splitGoals, CIRCLES, FREQ_DAYS, FREQ_TEXT, DIST_TEXT, SLOTS, STORY, hash12 };
+  return { publish, toGraph, splitGoals, goalTitle, deadlineOf, CIRCLES, FREQ_DAYS, FREQ_TEXT, DIST_TEXT, SLOTS, STORY, hash12 };
 });

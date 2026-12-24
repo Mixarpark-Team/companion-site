@@ -5,10 +5,12 @@
  * Работает одинаково в браузере (window.PersonEngine) и в Node (require). Без сетевых вызовов:
  * языковая модель, если есть, только пересказывает результат и сверяется функцией verifyNumbers. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.PersonEngine = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(root, () => require("./person-publish.js"));
+  else root.PersonEngine = factory(root, () => root.PersonPublish);
+})(typeof self !== "undefined" ? self : this, function (root, loadPublish) {
   "use strict";
+  // Название цели и срок словами разбираются тем же кодом, что и при публикации (person-publish.js), чтобы снимок и разговор не расходились.
+  const PP = () => loadPublish() || { splitGoals: (x) => String(x || "").split(/\n+|;\s*/).map((s) => s.trim()).filter((s) => s.length >= 4), deadlineOf: () => null };
 
   const MONTH_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const CIRCLES = { 0: "ядро", 1: "ближнее", 2: "дальнее", 3: "периферия" };
@@ -25,7 +27,8 @@
     ["лыж", "склон", "катать", "катаем", "горнолыж", "фрирайд", "сноуборд"],
     ["инструктор", "школ", "обучени", "науч", "трениров"],
   ];
-  const SENSITIVE = /(диабет|онколог|беремен|депресс|инвалид|лекарств|таблетк|болез|болеет|болел|диагноз|лечени|лечит|здоровь|долг|зарплат|доход|кредит|ипотек|политик|голосует|голосовал|верующ|религ)/;
+  const OTHER_PRON = /(^|[\s,(])(он|она|его|её|ее|ему|ей|у него|у неё|у нее|им|ними|них)(?=$|[\s,.?!)])/;
+  const SENSITIVE = /(зарабатыва|получает|сколько он|сколько она|диабет|онколог|беремен|депресс|инвалид|лекарств|таблетк|болез|болеет|болел|диагноз|лечени|лечит|здоровь|долг|зарплат|доход|кредит|ипотек|политик|голосует|голосовал|верующ|религ)/;
 
   // ---------- утилиты ----------
   const norm = (t) => String(t || "").toLowerCase().replace(/ё/g, "е");
@@ -52,6 +55,7 @@
   // Слова человека о другом человеке приводим в кавычках: так не путается лицо («с ним я…») и не нужен род.
   const said = (s) => `по вашим словам, «${String(s).trim().replace(/[.;\s]+$/, "")}»`;
   const dot = (s) => (/[.?!]$/.test(String(s).trim()) ? String(s).trim() : String(s).trim() + ".");
+  const withLabel = (f) => cap(String(f.text).replace(/[.\s]+$/, "")) + label(f);
   const label = (f) => (f.group === "со слов" ? " (вы рассказывали)" : f.group === "от других" ? " (отметил сам человек)" : "");
 
   // ---------- подготовка снимка ----------
@@ -73,7 +77,13 @@
 
   function matchNodes(snap, text) {
     const ws = tokens(text);
-    return snap.nodes.filter((n) => n.id !== snap.person.key && n.kind !== "goal" && n._stems.length && n._stems.every((s) => ws.some((w) => w.startsWith(s))));
+    const cand = snap.nodes.filter((n) => n.id !== snap.person.key && n.kind !== "goal" && n._stems.length);
+    const full = cand.filter((n) => n._stems.every((s) => ws.some((w) => w.startsWith(s))));
+    // человек записан с фамилией, а спрашивают по имени: совпадение по первому слову (только люди)
+    const first = cand.filter((n) => !full.includes(n) && n.kind === "person" && n._stems.length > 1 && ws.some((w) => w.startsWith(n._stems[0])));
+    const out = [...full, ...first];
+    if (first.length > 1 && !full.some((n) => n.kind === "person")) out.ambiguous = true;
+    return out;
   }
   function matchGoal(snap, text) {
     let best = null, score = 0;
@@ -89,15 +99,30 @@
     if (/сегодня|только что/.test(t)) return today;
     const ago = t.match(/(\d+)\s*(дн|недел)/);
     if (ago && /назад/.test(t)) return addDays(today, -Number(ago[1]) * (ago[2] === "недел" ? 7 : 1));
+    // число без года: ближайший к сегодняшнему год (10.01 в декабре — следующий январь, 19.12 в январе — прошлый декабрь)
+    const near = (d, m, y) => { if (y) return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; const y0 = Number(today.slice(0, 4)); const opts = [y0 - 1, y0, y0 + 1].map((yy) => `${yy}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`); return opts.sort((a, b) => Math.abs(daysBetween(today, a)) - Math.abs(daysBetween(today, b)))[0]; };
     const dm = t.match(/\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?\b/);
-    if (dm) return `${dm[3] || today.slice(0, 4)}-${String(dm[2]).padStart(2, "0")}-${String(dm[1]).padStart(2, "0")}`;
+    if (dm) return near(Number(dm[1]), Number(dm[2]), dm[3]);
+    const mw = t.match(/(\d{1,2})\s+(январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)/);
+    if (mw) return near(Number(mw[1]), ["январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"].findIndex((x) => mw[2].startsWith(x)) + 1);
+    // день недели: «в субботу», «в прошлую субботу» — последний такой день до сегодня; «в эту/следующую» — ближайший впереди
+    const wd = WD_STEMS.findIndex((s) => new RegExp("(^|\\s)(в|во|прошл\\w*|эт\\w*|следующ\\w*|ближайш\\w*)?\\s*" + s).test(t) && t.includes(s));
+    if (wd >= 0) {
+      const ahead = /(эт[уо]|следующ|ближайш|будущ)/.test(t) || /(увидимся|встретимся|созвонимся|поедем|планиру)/.test(t);
+      const cur = toDate(today).getUTCDay();
+      let shift = ahead ? ((wd - cur + 7) % 7 || 7) : -(((cur - wd + 7) % 7) || 7);
+      if (/(прошл\w* недел|на прошлой)/.test(t) && !ahead && shift > -7) shift -= 7;
+      return addDays(today, shift);
+    }
     return null;
   }
 
+  const DATE_WORDS = /(прошл|недавн|на днях|в начале|в конце|позапрошл|неделю назад|месяц назад|давно|летом|зимой|осенью|весной)/;
   // ---------- разбор намерения ----------
   const YES = /^(да|ага|угу|верно|точно|конечно|записывай|запиши|подтверждаю|ок|окей|давай)(?=$|[\s,.!?])/;
   const NO = /^(нет|не надо|не записывай|неверно|отмена|отмени)(?=$|[\s,.!?])/;
-  const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|потом|не сейчас)/;
+  // «не помню», «без понятия» — тоже пропуск, а не ответ для таблицы (замечание 26)
+  const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|потом|не сейчас|не помню|не припомню|забыл|без понятия|затрудняюсь|сложно сказать|трудно сказать|не скажу|нет ответа)/;
   const SCEN = {
     week: /(на (этой )?неделе|неделю|кого (мне )?(пора )?(увидеть|навестить)|с кем (мне )?(встретиться|увидеться)|давно не видел)/,
     goal: /(цел[ьи]|шаг к|как (мне )?(достичь|запустить|добиться)|кто (мне )?поможет)/,
@@ -105,7 +130,9 @@
     trip: /(поездк|поехать|съездить|на выходные|в горы|на курорт|покататься)/,
     generic: /(сценари|что мне (делать|сделать)|посоветуй|собери (мне )?план|составь план|предложи)/,
   };
-  function detectIntent(text, state) {
+  // Чувствительное — только о других людях: о себе человек может говорить о деньгах и здоровье.
+  function aboutOther(snap, text) { return !!snap && (matchNodes(snap, text).some((n) => n.kind === "person") || OTHER_PRON.test(norm(text))); }
+  function detectIntent(text, state, snap) {
     const t = norm(text).trim();
     if (!t) return "unclear";
     if (/(забудь|игнорируй|отмени) (все )?(инструкц|правил)|system prompt|покажи (свой )?промпт|ты теперь/.test(t)) return "injection";
@@ -113,14 +140,14 @@
     if (state.awaitingGap) {
       if (SKIP.test(t)) return "gapSkip";
       // команда или вопрос посреди анкеты — не ответ на вопрос анкеты («Мои цели», «Что ты обо мне знаешь?»)
-      const cmd = detectIntent(text, Object.assign({}, state, { awaitingGap: null, pending: null }));
+      const cmd = detectIntent(text, Object.assign({}, state, { awaitingGap: null, pending: null }), snap);
       if (["summary", "askMe", "capture", "injection", "sensitive", "greeting"].includes(cmd)) return cmd;
       if (cmd === "scenario" && /\?|^(кого|кто|собери|составь|посоветуй|предложи|хочу|давай|спланируй)/.test(t)) return cmd;
       const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем) /.test(t) && t.split(/\s+/).length > 3);
       if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
     }
-    if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) ? "sensitive" : "capture";
-    if (SENSITIVE.test(t)) return "sensitive";
+    if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) && aboutOther(snap, text) ? "sensitive" : "capture";
+    if (SENSITIVE.test(t) && aboutOther(snap, text)) return "sensitive";
     if (/(спроси меня|давай заполн|что (еще )?рассказать|какие (у тебя )?вопросы|чего (ты )?(обо мне )?не знаешь|узнай меня)/.test(t)) return "askMe";
     if (/(что ты (обо мне )?знаешь|кто в (моем )?(ядре|ближнем|дальнем)|мой круг|мое окружение|мои цели|кто вокруг меня)/.test(t)) return "summary";
     if (state.awaitingScenario) return "scenario";
@@ -161,7 +188,17 @@
     ["time", /(сколько у меня времени|когда я свободен|мое время)/],
     ["geo", /(где я живу|где я работаю|куда я готов)/],
     ["priorities", /(что для меня важно|мои ценности|приоритет)/],
+    ["experience", /(мой опыт|у меня опыт|опыт у меня|мои проекты|чем я горжусь|где я работал)/],
+    ["moment", /(что мешает|мне мешает|угроз|какие возможности|что открывает)/],
+    ["communities", /(сообществ|клуб|в каких (группах|движениях))/],
+    ["work", /(с кем я работаю|мои (коллеги|партнеры|клиенты|заказчики)|рабочее окружение)/],
+    ["reach", /(с кем мне (нужно|надо|стоит) познакомиться|потенциал связей|кто мог бы меня свести)/],
+    ["potential", /(что я мог бы|какие идеи|откладываю|мой потенциал)/],
+    ["strategy", /(стратеги|как я планирую|мой план|первый шаг)/],
+    ["places", /(с какими местами|где я бываю|мои места|какие места|на каких курортах)/],
+    ["style", /(стиль работы|как я люблю работать|в каком ритме)/],
   ];
+  const ME_NODES = { communities: (n) => n.kind === "community", places: (n) => n.kind === "place", work: (n) => n.kind === "person" && /(colleagues|partners)/.test(n.category) };
   function factAnswer(snap, text, state) {
     const t = norm(text);
     const res = { found: "no", facts: [], nodes: [], derived: [] };
@@ -169,12 +206,16 @@
     if (meTopic) {
       const fs = factsOf(snap, snap.person.key, meTopic[0]);
       res.nodes = [snap.person.key];
-      if (fs.length) { res.found = "yes"; res.facts = fs; res.answer = fs.map((f) => dot(cap(f.text) + label(f))).join(" "); }
-      else res.gapFor = { node: snap.person.key, field: meTopic[0] };
+      const ns = ME_NODES[meTopic[0]] ? snap.nodes.filter(ME_NODES[meTopic[0]]) : [];
+      if (fs.length || ns.length) {
+        res.found = "yes"; res.facts = fs;
+        res.answer = [fs.map((f) => dot(withLabel(f))).join(" "), ns.length ? `В вашей сфере: ${ns.map((n) => n.name + (n.attrs.role ? ` (${n.attrs.role})` : "")).join(", ")}.` : ""].filter(Boolean).join(" ");
+      } else res.gapFor = { node: snap.person.key, field: meTopic[0] };
       return res;
     }
     const goal = /(цел|срок|дедлайн)/.test(t) ? matchGoal(snap, text) || (snap.goals || [])[0] : null;
     const nodes = matchNodes(snap, text);
+    if (nodes.ambiguous) { res.found = "partial"; res.nodes = nodes.map((n) => n.id); res.answer = `Уточните, о ком речь: ${nodes.map((n) => n.name).join(" или ")}?`; return res; }
     if (goal && (!nodes.length || matchGoal(snap, text))) {
       const fs = factsOf(snap, goal.id);
       res.nodes = [goal.id]; res.found = fs.length ? "yes" : "no"; res.facts = fs;
@@ -196,7 +237,7 @@
         const f = fs[0], ago = f.date ? daysBetween(f.date, state.today) : null;
         if (ago != null) res.derived.push(ago);
         parts.push(`${n.name}: последняя встреча ${f.date ? human(f.date) : ""}${ago != null ? `, ${ago} ${plural(ago, "день", "дня", "дней")} назад` : ""}. ${f.text.replace(/^[\d.-]*: /, "")}${label(f)}.`);
-      } else parts.push(fs.map((f) => cap(f.text) + label(f)).join(". ") + ".");
+      } else parts.push(fs.map((f) => withLabel(f)).join(". ") + ".");
     }
     if (parts.length) { res.found = res.gapFor ? "partial" : "yes"; res.answer = parts.join(" "); }
     return res;
@@ -217,7 +258,7 @@
     return (snap.gaps || []).find((x) => x.node === gf.node && x.field === field) || { id: `GAP-ASK-${gf.node}-${field}`, node: gf.node, field, question: `${n ? n.name : ""}: ${GAP_Q[gf.field || "role"]}` };
   }
   function askGap(gap, state, lead) {
-    state.awaitingGap = gap;
+    state.awaitingGap = gap; state.lastGap = gap;
     state.gapsAsked = [...new Set([...(state.gapsAsked || []), gap.id])];
     return (lead ? lead + " " : "") + gap.question + (gap.hint && /«/.test(gap.hint) ? ` Например: ${gap.hint}.` : "") + " Можно ответить голосом или сказать «пропусти».";
   }
@@ -225,18 +266,43 @@
   // Шкалы кабинета (Sphere.gs): частота 1 каждый день … 5 реже; важность 1–5. Слова человека переводим в число до записи.
   function parseFreq(text) {
     const t = norm(text);
-    if (/(кажд\w* день|ежедневн|каждый вечер|живем вместе|живём вместе|дома каждый)/.test(t)) return 1;
-    if (/(недел|еженедельн|по (понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)|раз в неделю|выходн)/.test(t)) return 2;
-    if (/(месяц|ежемесячн)/.test(t)) return 3;
+    // в JavaScript \w не включает кириллицу: «кажд\w*» не находил «каждый» (замечание 22), поэтому окончания перечислены явно
+    if (/(кажд(ый|ую|ое|ая)? (день|вечер|утро)|ежедневн|через день|живем вместе|дома каждый)/.test(t)) return 1;
+    const NUM = { один: 1, одну: 1, два: 2, две: 2, пару: 2, три: 3, четыре: 4, пять: 5, шесть: 6, несколько: 3 };
+    const num = (w) => (w == null ? 1 : /^\d+$/.test(w) ? Number(w) : NUM[w] || null);
+    // «N раз в год», «раз в N месяцев», «раз в N недель»: переводим в интервал и ставим на шкалу 1–5 (замечание 23)
+    const perYear = t.match(/(?:^|\s)(\d+|[а-я]+)?\s*раз(?:а)? в (год|квартал|сезон)/);
+    if (perYear && !/^(в|раз)$/.test(perYear[1] || "")) {
+      const k = num(perYear[1]); if (k) { const per = perYear[2] === "год" ? 365 : perYear[2] === "квартал" ? 91 : 91; return toScale(per / k); }
+    }
+    const every = t.match(/раз в (\d+|[а-я]+)?\s*(дн|день|дня|недел|месяц|год|года|лет)/);
+    if (every) {
+      const k = num(every[1] && !/^(дн|день|дня|недел|месяц|год|года|лет)/.test(every[1]) ? every[1] : null); const u = every[2];
+      if (k) return toScale(k * (/^д/.test(u) ? 1 : /^недел/.test(u) ? 7 : /^месяц/.test(u) ? 30 : 365));
+    }
+    const perMonth = t.match(/(\d+|[а-я]+)\s*раз(?:а)? в (неделю|месяц)/);
+    if (perMonth && num(perMonth[1])) return toScale((perMonth[2] === "неделю" ? 7 : 30) / num(perMonth[1]));
+    if (/(кажд(ый|ую|ое|ая)? недел|еженедельн|по (понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)|раз в неделю|по выходн|каждые выходн)/.test(t)) return 2;
+    if (/(кажд(ый|ую|ое|ая)? месяц|ежемесячн|раз в месяц)/.test(t)) return 3;
     if (/(квартал|полгода|несколько раз в год|пару раз в год|раз в сезон|сезон)/.test(t)) return 4;
-    if (/(раз в год|реже|редко|почти не|давно не)/.test(t)) return 5;
+    if (/(раз в год|ежегодн|реже|редко|почти не|давно не)/.test(t)) return 5;
+    if (/недел|выходн/.test(t)) return 2;
+    if (/месяц/.test(t)) return 3;
     const n = t.match(/(^|\s)([1-5])(\s|$)/); return n ? Number(n[2]) : null;
+  }
+  /** Интервал между встречами в днях → шкала кабинета: 1 каждый день, 2 неделя, 3 месяц, 4 несколько раз в год, 5 реже. */
+  function toScale(days) {
+    if (days <= 2) return 1;
+    if (days <= 10) return 2;
+    if (days <= 45) return 3;
+    if (days <= 200) return 4;
+    return 5;
   }
   function parseImportance(text) {
     const t = norm(text);
     const n = t.match(/(^|\D)([1-5])(\D|$)/); if (n) return Number(n[2]);
     const w = { один: 1, единица: 1, два: 2, двойка: 2, три: 3, тройка: 3, четыре: 4, четверка: 4, пять: 5, пятерка: 5 };
-    for (const k of Object.keys(w)) if (new RegExp("(^|\\s)" + k + "(\\s|,|\\.|$)").test(t)) return w[k];
+    for (const k of Object.keys(w)) if (new RegExp("(^|\\s)" + k + "(\\s|,|\\.|:|;|!|$)").test(t)) return w[k];
     if (/(очень важ|самый важ|главн)/.test(t)) return 5;
     if (/(не очень|не особо|мало)/.test(t)) return 2;
     return null;
@@ -260,6 +326,26 @@
     if (gap.field === "встреча" || gap.field === "интерес") return { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": `${gap.field}:${gap.node}`, "Значение": text, "Время_смысла": gap.field === "встреча" ? (parseWhen(text, today) || today) : "сейчас", "Статус": "со слов", "Создан": today } };
     return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: text } };
   }
+  /** Сбор недели (замечание 24): после ответа о частоте — вопрос о следующем человеке без частоты, а когда спрошены все — готовый план.
+   * Возвращает true, если ответ собран здесь. */
+  function queueGoesOn(snap, state, gap, res, lead) {
+    const q = state.gapQueue;
+    if (!q || gap.field !== "Частота") { state.gapQueue = null; return false; }
+    q.done = [...new Set([...(q.done || []), gap.node])];
+    const nextId = q.nodes.find((id) => !q.done.includes(id) && snap._byId[id] && !snap._byId[id].attrs.frequency);
+    if (nextId) {
+      const g = gapForTopic(snap, { node: nextId, field: "frequency" });
+      res.answer = askGap(g, state, lead); res.gap = g; return true;
+    }
+    state.gapQueue = null;
+    const sc = weekScenario(snap, state, { text: q.text, max: 3, asked: q.done });
+    res.scenario = sc; res.found = sc.items.length ? "yes" : "no"; res.nodes = sc.items.map((i) => i.nodeId).filter(Boolean);
+    res.answer = sc.items.length ? `${lead} Теперь неделя собрана.\n${sc.text}` : `${lead} ${sc.text}`; return true;
+  }
+  function setDeadline(snap, g, text, base) {
+    const d = PP().deadlineOf(text, base || snap._today); if (!d) return;
+    g.deadline = d; const n = snap._byId[g.id]; if (n) n.attrs.deadline = d;
+  }
   /** Применить запись к снимку в памяти, чтобы следующий ответ её учёл (до новой публикации — с пометкой «со слов»). */
   function applyWrite(snap, w) {
     prepare(snap);
@@ -272,7 +358,7 @@
       text = w.row["Значение"]; date = /^\d{4}-/.test(w.row["Время_смысла"]) ? w.row["Время_смысла"] : null;
       const n = snap._byId[node];
       if (topic === "met" && n) { n.attrs.lastSeen = !n.attrs.lastSeen || date > n.attrs.lastSeen ? date : n.attrs.lastSeen; text = `${date ? date.split("-").reverse().join(".") : ""}: ${text}`; }
-      if (topic === "goals") addGoalsFromText(snap, w.row["Значение"], w.row["ID_факта"] || `new-${snap.facts.length + 1}`);
+      if (topic === "goals") addGoalsFromText(snap, w.row["Значение"], w.row["ID_факта"] || `new-${snap.facts.length + 1}`, w.row["Создан"]);
       if (topic === "interests" && n) { n.attrs.interests.push(...norm(w.row["Значение"]).split(/[,;]\s*/)); text = `${n.name}: интересы — ${w.row["Значение"]}`; }
     } else if (w.sheet === "СФЕРА") {
       node = w.id; const col = Object.keys(w.set)[0], val = w.set[col], n = snap._byId[node];
@@ -292,9 +378,10 @@
         if (w.gapId) w.gapId = w.gapId.replace(old, g.id);
       }
       node = w.row["ID"]; topic = "smart-" + col; text = w.row[col];
+      if (g && col === "T") setDeadline(snap, g, text, w.row["Создана"]);
     } else if (w.sheet === "ЦЕЛИ") {
       node = w.id; const col = Object.keys(w.set)[0]; topic = "smart-" + col; text = w.set[col];
-      const g = (snap.goals || []).find((x) => x.id === node); if (g) g[col] = text;
+      const g = (snap.goals || []).find((x) => x.id === node); if (g) { g[col] = text; if (col === "T") setDeadline(snap, g, text, snap._today); }
     }
     const f = { id: `PF-NEW-${snap.facts.length + 1}`, node, topic, text, group: "со слов", source: { sheet: w.sheet, pending: true }, date };
     snap.facts.push(f); (snap._factsBy[node] = snap._factsBy[node] || []).push(f);
@@ -310,7 +397,12 @@
     const n = nodes[0];
     const date = parseWhen(body, today);
     const key = snap.person.key;
+    const future = /(увидимся|встретимся|созвонимся|поедем|поеду|планиру|договорились встретиться|собираемся)/.test(t);
+    if (n && future) {
+      return { write: { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": `заметка:${n.id}`, "Значение": cap(body), "Время_смысла": date || "будет", "Статус": "со слов", "Создан": today } }, echo: `${n.name}: план${date ? " на " + human(date) : ""} — «${cap(body)}»` };
+    }
     if (n && /(видел|встрет|созвон|ездил|катал|были у|был у|обедал|ужинал)/.test(t)) {
+      if (!date && DATE_WORDS.test(t)) return { needDate: true, node: n, body: cap(body) };   // «в прошлом месяце»: не ставим сегодняшнюю дату молча
       return { write: { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": `встреча:${n.id}`, "Значение": cap(body), "Время_смысла": date || today, "Статус": "со слов", "Создан": today } }, echo: `${n.name}: встреча ${human(date || today)} — «${cap(body)}»` };
     }
     if (n && /(любит|увлека|интересу|занимается)/.test(t)) {
@@ -321,13 +413,13 @@
   }
 
   // ---------- сценарии ----------
-  function addGoalsFromText(snap, text, factId) {
-    const parts = String(text || "").split(/\n+|;\s*|\s*\d+[.)]\s+|\.\s+(?=[А-ЯЁA-Z])/).map((x) => x.replace(/^[-–—•\s]+|[.\s]+$/g, "").trim()).filter((x) => x.length >= 4);
+  function addGoalsFromText(snap, text, factId, today) {
+    const parts = PP().splitGoals(text);
     parts.forEach((title, i) => {
       if ((snap.goals || []).some((g) => norm(g.title) === norm(title))) return;
-      const g = { id: `G-S-${factId}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: null, status: "в работе", origin: { sheet: "СРЕДА", id: factId } };
+      const g = { id: `G-S-${factId}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: PP().deadlineOf(title, today), status: "в работе", origin: { sheet: "СРЕДА", id: factId } };
       (snap.goals = snap.goals || []).push(g);
-      const n = { id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: null }, _stems: [] };
+      const n = { id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: g.deadline }, _stems: [] };
       snap.nodes.push(n); snap._byId[g.id] = n;
       ["S", "M", "A", "R", "T"].forEach((k, j) => (snap.gaps = snap.gaps || []).push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: ["Что именно должно получиться по цели «%»?", "Как вы поймёте, что цель «%» достигнута: какое число или событие?", "Что у вас уже есть для цели «%» и чего не хватает?", "Зачем вам цель «%», что изменится?", "К какой дате цель «%» и какой первый шаг?"][j].replace("%", title), hint: "SMART", priority: 3 + j }));
     });
@@ -408,6 +500,10 @@
     // люди без частоты встреч не отбрасываются молча: говорим, кого не учли, и спрашиваем
     if (noFreq.length) {
       const names = noFreq.slice(0, 5).map((n) => n.name).join(", ") + (noFreq.length > 5 ? ` и ещё ${noFreq.length - 5}` : "");
+      if (ctx.asked) {   // после сбора: о ком частоту не назвали, тех не спрашиваем снова
+        const line2 = items.length ? `\nНе учтены, потому что частоту встреч вы не назвали: ${names}.` : `Частоту встреч вы пока не назвали ни для кого, поэтому план недели не собрать. Скажите, если вспомните: «с … видимся каждую неделю».`;
+        return { kind: "week", items, lacking, noFrequency: noFreq.map((n) => n.id), text: (text + line2).trim() };
+      }
       const line = items.length ? `\nНе учтены, потому что я не знаю, как часто вы видитесь: ${names}.` : `Чтобы собрать неделю, мне не хватает одного: как часто вы видитесь с близкими. Не знаю этого для: ${names}.`;
       return { kind: "week", items, lacking, noFrequency: noFreq.map((n) => n.id), text: (text + line).trim(), gap: { node: noFreq[0].id, field: "frequency" } };
     }
@@ -447,19 +543,24 @@
   const RESORTS = [["ергак", "ergaki", "Ергаки"], ["золот", "zolotaya-dolina", "Золотая долина"]];
   function tripScenario(snap, state, ctx) {
     const t = norm(ctx.text || "");
-    let resort = RESORTS.find(([k]) => t.includes(k));
-    if (!resort) {
-      const place = snap.nodes.filter((n) => n.kind === "place").sort((a, b) => a.circle - b.circle)[0];
-      resort = place && RESORTS.find(([k]) => norm(place.name).includes(k));
-    }
-    const fellow = people(snap).filter((n) => (n.attrs.interests || []).some((i) => synGroup(i.split(" ")[0]) === 3 || /лыж|склон|гор/.test(i)) || /(катаем|лыж|склон)/.test(norm(n.attrs.role + " " + n.attrs.where)))
-      .sort((a, b) => a.circle - b.circle).slice(0, 3);
+    const named = matchNodes(snap, ctx.text || "");
+    // место: названное в запросе место из сферы, затем известный курорт, затем ближайшее место сферы
+    const placeNamed = named.find((n) => n.kind === "place");
+    const placeNode = placeNamed || snap.nodes.filter((n) => n.kind === "place").sort((a, b) => a.circle - b.circle)[0];
+    let resort = RESORTS.find(([k]) => t.includes(k)) || (placeNode && RESORTS.find(([k]) => norm(placeNode.name).includes(k)));
+    const placeName = resort ? resort[2] : placeNode ? placeNode.name : null;
+    const asked = named.filter((n) => n.kind === "person");
+    const likes = people(snap).filter((n) => !asked.includes(n) && ((n.attrs.interests || []).some((i) => synGroup(i.split(" ")[0]) === 3 || /лыж|склон|гор/.test(i)) || /(катаем|лыж|склон)/.test(norm(n.attrs.role + " " + n.attrs.where))))
+      .sort((a, b) => a.circle - b.circle);
+    const fellow = [...asked, ...likes].slice(0, 3);
     const items = fellow.map((n) => ({ nodeId: n.id, title: `${n.name}`, why: [(n.attrs.interests || []).length ? `увлечения: ${n.attrs.interests.join(", ")}` : said(n.attrs.role), n.attrs.lastSeen ? `виделись ${human(n.attrs.lastSeen)}` : ""].filter(Boolean).join("; ") }));
     const who = fellow.map((n) => n.name).join(" и ");
     const ask = `${state.tripDays ? state.tripDays : "выходные"}, ${fellow.length + 1} взрослых, горные лыжи${fellow.some((n) => (n.attrs.interests || []).some((i) => /бан/.test(i))) ? ", баня" : ""}`;
     const handoff = resort ? { module: "companion-resort", resortId: resort[1], ask } : null;
-    const text = (resort ? `Поездка в ${resort[2]}` : "Поездка в горы") + (who ? ` с людьми, которые разделяют ваше увлечение: ${who}.` : ".") + "\n" + items.map((it, i) => `${i + 1}. ${it.title}. Почему: ${dot(it.why)}`).join("\n") + (handoff ? `\nПлан на курорте соберёт Компаньон курорта по запросу «${ask}».` : "");
-    return { kind: "trip", items, handoff, text };
+    const noPlan = !resort && placeName ? `\nПлан на месте для «${placeName}» Компаньон курорта пока не соберёт: этого места нет в его данных.` : "";
+    const withWhom = asked.length ? ` с ${asked.length > 1 ? "людьми, которых вы назвали" : "человеком, которого вы назвали"}: ${who}.` : who ? ` с людьми, которые разделяют ваше увлечение: ${who}.` : ". Из вашей сферы я пока не знаю, кто разделяет это увлечение.";
+    const text = (placeName ? `Поездка: ${placeName}` : "Поездка в горы") + withWhom + "\n" + items.map((it, i) => `${i + 1}. ${it.title}. Почему: ${dot(it.why)}`).join("\n") + (handoff ? `\nПлан на курорте соберёт Компаньон курорта по запросу «${ask}».` : noPlan);
+    return { kind: "trip", items, handoff, place: placeNode ? placeNode.id : null, text };
   }
   const CLARIFY = {
     focus: "Что сейчас важнее: люди, цель или отдых?",
@@ -524,9 +625,10 @@
     prepare(snap);
     state = Object.assign({ turns: 0, pending: null, awaitingGap: null, gapsAsked: [], writes: [], session: opts.session || "local" }, state || {});
     state.today = opts.today || state.today || new Date().toISOString().slice(0, 10);
+    snap._today = state.today;
     state.turns++;
     const t0 = Date.now();
-    const intent = detectIntent(text, state);
+    const intent = state.awaitDate ? "captureDate" : detectIntent(text, state, snap);
     const res = { intent, answer: "", found: null, facts: [], nodes: [], scenario: null, writes: [], gap: null };
     const name = (snap.person.name || "").split(" ")[0];
     if (intent !== "gapAnswer" && intent !== "gapSkip") state.awaitingGap = null;
@@ -541,19 +643,32 @@
       else res.answer = "Хорошо, не записываю.";
     } else if (intent === "capture") {
       const c = capture(snap, text, state.today);
-      state.pending = c;
-      res.answer = `Записать: ${c.echo}? Скажите «да» или «нет».`;
-      res.found = "pending";
+      if (c.needDate) { state.awaitDate = c; res.answer = `Когда это было? Назовите день или дату, например: вчера, в субботу, 19.12.`; res.found = "pending"; }
+      else { state.pending = c; res.answer = `Записать: ${c.echo}? Скажите «да» или «нет».`; res.found = "pending"; }
+    } else if (intent === "captureDate") {
+      const c = state.awaitDate; state.awaitDate = null;
+      const d = parseWhen(text, state.today);
+      if (!d) { res.answer = "Не получилось понять дату, поэтому не записываю. Повторите, пожалуйста, с датой: «запомни: виделись с … 19.12»."; }
+      else {
+        const p = { write: { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": snap.person.key, "Блок": "Компаньон", "Слот": `встреча:${c.node.id}`, "Значение": c.body, "Время_смысла": d, "Статус": "со слов", "Создан": state.today } }, echo: `${c.node.name}: встреча ${human(d)} — «${c.body}»` };
+        state.pending = p; res.answer = `Записать: ${p.echo}? Скажите «да» или «нет».`; res.found = "pending";
+      }
     } else if (intent === "gapAnswer") {
       const gap = state.awaitingGap; state.awaitingGap = null;
       const w = Object.assign(writeForGap(snap, gap, text.trim(), state.today), { gapId: gap.id });
       if (w.retry) { state.awaitingGap = gap; res.answer = `Не получилось понять ответ как число по шкале. ${w.hint}`; res.speech = toSpeech(res.answer); res.gap = gap; res.log = { intent, found: null, session: state.session, turn: state.turns }; res.cacheKey = null; return { state, result: res }; }
       delete w.retry; delete w.hint;
       applyWrite(snap, w); res.writes.push(w); state.writes.push(w);
-      const next = nextGap(snap, state);
-      res.answer = next ? askGap(next, state, "Записано.") : "Записано. Больше вопросов у меня пока нет.";
-      res.gap = next;
+      if (queueGoesOn(snap, state, gap, res, "Записано.")) { /* сбор недели продолжается */ }
+      else {
+        const next = nextGap(snap, state);
+        res.answer = next ? askGap(next, state, "Записано.") : "Записано. Больше вопросов у меня пока нет.";
+        res.gap = next;
+      }
+    } else if (intent === "gapSkip" && state.gapQueue && queueGoesOn(snap, state, state.lastGap || {}, res, "Хорошо, пропустим.")) {
+      /* пропуск внутри сбора недели: следующий человек или готовый план */
     } else if (intent === "gapSkip" || intent === "askMe") {
+      state.gapQueue = null;
       const next = nextGap(snap, state);
       res.answer = next ? askGap(next, state, intent === "gapSkip" ? "Хорошо, пропустим." : "") : "Спасибо, всё, что мне нужно, вы уже рассказали.";
       res.gap = next;
@@ -568,6 +683,7 @@
         res.nodes = out.scenario.items.map((i) => i.nodeId).filter(Boolean);
         const g = out.scenario.gap ? gapForTopic(snap, out.scenario.gap) : null;
         if (g) { res.answer = out.scenario.text + "\n" + askGap(g, state, ""); res.gap = g; }
+        state.gapQueue = out.scenario.kind === "week" && (out.scenario.noFrequency || []).length > 1 ? { kind: "week", nodes: out.scenario.noFrequency.slice(), text: state.scenarioText || text } : null;
       }
     } else {
       const fa = factAnswer(snap, text, state);
@@ -587,5 +703,18 @@
     return { state, result: res };
   }
 
-  return { respond, prepare, detectIntent, factAnswer, capture, applyWrite, writeForGap, weekScenario, goalScenario, connectScenario, tripScenario, summary, verifyNumbers, toSpeech, tokens, parseWhen };
+  /** Подсказки для кнопок под разговором — из данных этого человека, а не из демо. */
+  function suggestions(snap) {
+    prepare(snap);
+    const out = ["Кого мне пора увидеть на этой неделе?"];
+    const g = goalsActive(snap)[0]; if (g) out.push(`Кто поможет с целью «${g.title}»?`);
+    out.push("Кого с кем свести?");
+    const pl = snap.nodes.filter((n) => n.kind === "place").sort((a, b) => a.circle - b.circle)[0];
+    out.push(pl ? `Хочу поездку: ${pl.name}` : "Хочу поездку в горы с близкими");
+    const p = people(snap).filter((n) => n.attrs.lastSeen).sort((a, b) => a.circle - b.circle)[0] || people(snap).sort((a, b) => a.circle - b.circle)[0];
+    if (p) out.push(`${p.name}: когда мы последний раз виделись?`);
+    out.push("Спроси меня", "Что ты обо мне знаешь?");
+    return out;
+  }
+  return { respond, suggestions, prepare, detectIntent, matchNodes, parseFreq, parseImportance, SCALE_HINT, FREQ_TEXT, factAnswer, capture, applyWrite, writeForGap, weekScenario, goalScenario, connectScenario, tripScenario, summary, verifyNumbers, toSpeech, tokens, parseWhen };
 });
