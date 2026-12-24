@@ -6,28 +6,46 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Компаньон человека · демо</title>
 <style>
-:root{--bg:#fbfaf7;--card:#fff;--ink:#1d2430;--muted:#6b7280;--line:#1d2430;--soft:#e7e3db;--peach:#fde3d3;--mint:#d9f0e6;--sky:#dbe9f7;--lav:#e7e0f7;--r:16px;font-family:Manrope,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+/* Оформление по дизайн-системе WOWPHYGITAL (spatial-ecosystem/design/wowphygital, гамма my):
+   без чёрных плашек и сплошных тёмных заливок; линии и обводки всегда поверх заливок;
+   цвет приглушённый и только акцентом; пиктограммы линейные, заливка под линией со сдвигом. */
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap");
+:root{--bg:#F3F6F5;--card:#FFFFFF;--surface-2:#EAF0EF;--ink:#13242E;--ink-2:#4A5B63;--muted:#6B7C83;--line:#DCE5E4;--line-2:#CBD8D7;
+  --fill:#A9CFD0;--fill-50:#E4EEEE;--fill-700:#2F6670;--fill2:#EBCFC6;--fill2-50:#F8EEEA;--fill2-700:#9A4A3A;
+  --r-card:20px;--r-pill:12px;font-family:Manrope,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
 body{display:flex;flex-direction:column;max-width:760px;margin:0 auto}
-header{padding:14px 16px;border-bottom:1px solid var(--soft);background:var(--card);position:sticky;top:0;z-index:2}
-header b{font-size:16px}header small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
-.syn{display:inline-block;margin-top:6px;font-size:11px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;background:var(--peach)}
+header{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2}
+header b{font-size:16px;font-weight:700}header small{display:block;color:var(--ink-2);font-size:12px;margin-top:2px}
+.syn{display:inline-block;margin-top:6px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:var(--r-pill);background:var(--fill2-50);color:var(--fill2-700)}
 main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
-.m{max-width:90%;padding:10px 14px;border-radius:var(--r);line-height:1.45;font-size:15px;white-space:pre-wrap;border:1px solid var(--line)}
-.m.me{align-self:flex-end;background:var(--sky);border-bottom-right-radius:4px}
-.m.bot{align-self:flex-start;background:var(--card);border-bottom-left-radius:4px}
+.m{max-width:90%;padding:10px 14px;border-radius:var(--r-pill);line-height:1.45;font-size:15px;white-space:pre-wrap;border:1px solid var(--line)}
+.m.me{align-self:flex-end;background:var(--fill-50)}
+.m.bot{align-self:flex-start;background:var(--card)}
 .meta{font-size:11px;color:var(--muted);margin-top:6px}
-.sc{align-self:stretch;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;box-shadow:4px 4px 0 var(--mint)}
-.sc h3{margin:0 0 6px;font-size:15px}.it{padding:7px 0;border-top:1px dashed var(--soft);font-size:14px}.it small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
-.hand{margin-top:8px;font-size:13px;background:var(--lav);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.sc{align-self:stretch;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px}
+.sc h3{margin:0 0 6px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.it{padding:7px 0;border-top:1px dashed var(--line-2);font-size:14px}.it small{display:block;color:var(--ink-2);font-size:12px;margin-top:2px}
+.hand{margin-top:8px;font-size:13px;background:var(--fill-50);color:var(--fill-700);border-radius:var(--r-pill);padding:7px 10px}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px}
-.chips button{flex:none;font:inherit;font-size:13px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-form{display:flex;gap:8px;padding:10px 16px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--soft);background:var(--card)}
-input{flex:1;font:inherit;padding:11px 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-button.ic{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--mint);font-size:18px;cursor:pointer}
-button.ic.on{background:var(--peach)}
-details{font-size:12px;color:var(--muted);padding:0 16px 8px}
-pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid var(--soft);border-radius:8px;padding:8px;max-height:180px;overflow:auto}
+.chips button{flex:none;font:inherit;font-size:13px;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink);cursor:pointer}
+form{display:flex;gap:8px;padding:10px 16px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}
+input{flex:1;font:inherit;min-height:46px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--fill);outline-offset:2px}
+/* Кнопка-пиктограмма: светлая; линия рамки — верхний слой ::after; в выбранном состоянии под ней заливка цвета сайта со сдвигом (::before). */
+button.ic{position:relative;isolation:isolate;width:46px;height:46px;flex:none;border:0;border-radius:var(--r-pill);background:var(--card);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
+button.ic::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1.5px var(--ink);pointer-events:none}
+button.ic::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--fill);transform:translate(3px,2px);z-index:-1;opacity:0}
+button.ic.on::before{opacity:1}
+button.ic.on{background:transparent}
+/* SVG-пиктограммы: сначала заливка, поверх линия */
+.pic{width:24px;height:24px;overflow:visible}
+.pic .fill{fill:var(--fill);stroke:none}
+.pic .fill.f2{fill:var(--fill2)}
+.pic .line{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button.ic.on .pic .fill{fill:var(--card)}
+details{font-size:12px;color:var(--ink-2);padding:0 16px 8px}
+pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-pill);padding:8px;max-height:180px;overflow:auto}
 </style>
 </head>
 <body>
@@ -35,7 +53,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
 <main id="log"></main>
 <div class="chips" id="chips"></div>
 <details><summary>Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
-<form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить">🎤</button><button class="ic" type="submit" title="Отправить">➤</button></form>
+<form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить" aria-label="Говорить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="9" y="3" width="6" height="11" rx="3"/><g class="line"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></g></svg></button><button class="ic" type="submit" title="Отправить" aria-label="Отправить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill f2" transform="translate(-1.4 1.4)" d="M4 12 20 4l-5 16-4-7z"/><path class="line" d="M4 12 20 4l-5 16-4-7zM11 13l9-9"/></svg></button></form>
 <script src="person-engine.js"></script>
 <script src="person-publish.js"></script>
 <script src="demo-snapshot.js"></script>
@@ -52,10 +70,17 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   const host = window.parent !== window ? window.parent : null;
   const emit = (type, detail) => { if (host) host.postMessage({ source: "mixarpark-companion", v: 1, type, detail }, hostOrigin); };
   function add(cls, text, meta) { const d = document.createElement("div"); d.className = "m " + cls; d.textContent = text; if (meta) { const m = document.createElement("div"); m.className = "meta"; m.textContent = meta; d.appendChild(m); } log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+  // Пиктограммы сценариев: заливка под линией; режимы «на месте», «наружу», «внутри» чередуются.
+  const PICS = {
+    week: '<svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="4" y="6" width="16" height="14" rx="2"/><g class="line"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 10h16M8 3v5M16 3v5"/></g></svg>',
+    goal: '<svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill f2" transform="translate(1.4 -1.4)" d="M6 4h11l-2 4 2 4H6z"/><path class="line" d="M6 21V4h11l-2 4 2 4H6"/></svg>',
+    connect: '<svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><g class="fill" transform="translate(12 12) scale(.68) translate(-12 -12)"><circle cx="7.5" cy="8" r="3"/><circle cx="16.5" cy="8" r="3"/></g><g class="line"><circle cx="7.5" cy="8" r="3"/><circle cx="16.5" cy="8" r="3"/><path d="M2.5 20c.8-3.2 2.7-5 5-5s4.2 1.8 5 5M11.5 20c.8-3.2 2.7-5 5-5s4.2 1.8 5 5"/></g></svg>',
+    trip: '<svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" transform="translate(1.4 1.2)" d="M3 19l6-9 4 5 3-3 5 7z"/><path class="line" d="M3 19l6-9 4 5 3-3 5 7zM9 10l1.5 2.2"/></svg>',
+  };
   function card(sc) {
     const d = document.createElement("div"); d.className = "sc";
     const title = { week: "Неделя с людьми", goal: "Шаг к цели", connect: "Знакомства", trip: "Поездка с людьми" }[sc.kind];
-    d.innerHTML = "<h3></h3>"; d.firstChild.textContent = title;
+    const h = document.createElement("h3"); h.innerHTML = PICS[sc.kind] || ""; const hs = document.createElement("span"); hs.textContent = title; h.appendChild(hs); d.appendChild(h);
     const head = sc.text.split("\n")[0]; const p = document.createElement("div"); p.textContent = head; d.appendChild(p);
     for (const it of sc.items) { const r = document.createElement("div"); r.className = "it"; r.textContent = it.title; const s = document.createElement("small"); s.textContent = "Почему вам: " + it.why + (it.discuss && it.discuss.length ? ". Обсудить: " + it.discuss.join("; ") : ""); r.appendChild(s); d.appendChild(r); }
     if (sc.handoff) { const h = document.createElement("div"); h.className = "hand"; h.textContent = "План на курорте соберёт Компаньон курорта: «" + sc.handoff.ask + "»"; d.appendChild(h); }

@@ -20,7 +20,7 @@
   frame.src = base + "?" + q.toString();
   frame.title = "Компаньон человека";
   frame.allow = "microphone";
-  frame.style.cssText = `width:100%;max-width:760px;height:${Number(opt.height) || 640}px;border:1px solid #1d2430;border-radius:16px;background:#fbfaf7`;
+  frame.style.cssText = `width:100%;max-width:760px;height:${Number(opt.height) || 640}px;border:1px solid #DCE5E4;border-radius:20px;background:#F3F6F5`; // гамма my дизайн-системы WOWPHYGITAL
   (opt.target ? document.querySelector(opt.target) : null)?.appendChild(frame) || me.parentNode.insertBefore(frame, me.nextSibling);
   let ready = false; const queue = [];
   const send = (msg) => { const m = Object.assign({ source: "mixarpark-host", v: 1 }, msg); if (ready) frame.contentWindow.postMessage(m, origin); else queue.push(m); };
