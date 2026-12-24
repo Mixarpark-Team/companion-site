@@ -2,8 +2,9 @@
 /* Компаньон человека: встраивание одной строкой.
  *   <script src="https://companion.mixarpark.com/person/embed.js" data-height="640"></script>
  * Блок ставит iframe, ждёт данные от сайта и сообщает о своих действиях событиями на window:
- *   companion:person:ready | loaded | answer | scenario | write | error   (event.detail — данные)
- * Команды: MixarparkPerson.load(snapshot), .loadMasterBase(base, {owner, today}), .ask(text), .reset(), .on(type, fn)
+ *   companion:person:ready | loaded | answer | scenario | write | writeResult | error   (event.detail — данные)
+ * Команды: MixarparkPerson.load(snapshot), .loadMasterBase(base, {owner, today}), .ask(text), .reset(), .on(type, fn),
+ *          .writeResult(ответ сервера на запись: {ok, applied, rejected})
  * data-demo="1" — показать вымышленного человека, если сайт не подал своих данных.
  * Данные человека остаются в браузере: блок не отправляет их на сервер Компаньона. */
 (function () {
@@ -37,6 +38,7 @@
     loadMasterBase: (baseExport, o = {}) => send({ type: "loadMasterBase", base: baseExport, owner: o.owner, today: o.today }),
     ask: (text) => send({ type: "ask", text: String(text) }),
     reset: () => send({ type: "reset" }),
+    writeResult: (result) => send({ type: "writeResult", result }),
     on: (type, fn) => window.addEventListener(type.startsWith("companion:person:") ? type : "companion:person:" + type, (e) => fn(e.detail)),
   };
 })();

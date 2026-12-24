@@ -67,6 +67,11 @@
   const SENSITIVE = /(диабет|онколог|беремен|депресс|инвалид|лекарств|таблетк|болезн|болеет|диагноз|лечени|здоровь|долг|зарплат|доход|кредит|ипотек|политик|голосует|вер(ит|ующ)|религ)/i;
 
   /** Собрать снимок. viewer — кто будет читать: владелец видит всё, кроме скрытого; другим — только подтверждённое в открытых гранях. */
+  const normT = (v) => String(v || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+  /** Ответ анкеты «Цели» → отдельные цели: по строкам, «;», нумерации и предложениям. */
+  function splitGoals(text) {
+    return String(text || "").split(/\n+|;\s*|\s*\d+[.)]\s+|\.\s+(?=[А-ЯЁA-Z])/).map((x) => x.replace(/^[-–—•\s]+|[.\s]+$/g, "").trim()).filter((x) => x.length >= 4);
+  }
   function publish(base, opts = {}) {
     const owner = opts.owner || base.owner;
     const viewer = opts.viewer || owner;
@@ -162,7 +167,7 @@
       have.add(slot);
       addFact(owner, slot, s(r["Значение"]), group, src, { timeSense: s(r["Время_смысла"]) });
     }
-    if (isOwner) for (const [id, name, q] of SLOTS) if (!have.has(id) && !(id === "goals" && rows("ЦЕЛИ").length)) gaps.push({ id: `GAP-ME-${id}`, node: owner, field: id, question: q, hint: name, priority: 5 + SLOTS.findIndex((x) => x[0] === id) });
+    if (isOwner) for (const [id, name, q] of SLOTS) if (!have.has(id) && !(id === "goals" && (isOwner ? rows("ЦЕЛИ") : []).length)) gaps.push({ id: `GAP-ME-${id}`, node: owner, field: id, question: q, hint: name, priority: 5 + SLOTS.findIndex((x) => x[0] === id) });
 
     // ---------- цели (SMART) ----------
     const goals = [];
@@ -176,6 +181,19 @@
       addFact(g.id, "goal", `Цель: ${title}${g.deadline ? `, срок ${g.deadline.split("-").reverse().join(".")}` : ""}`, "со слов", src);
       for (const [k] of SMART) if (g[k]) addFact(g.id, "smart-" + k, g[k], "со слов", src);
       SMART.forEach(([k, q], i) => { if (!g[k]) gaps.push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: q.replace("%", title), hint: "SMART", priority: 3 + i }); });
+    }
+
+    // ---------- цели из разговора анкеты: СРЕДА, слот goals (кабинет пишет цели туда, а не в ЦЕЛИ) ----------
+    if (isOwner) for (const r of rows("СРЕДА").filter((x) => s(x["Слот"]) === "goals")) {
+      splitGoals(s(r["Значение"])).forEach((title, i) => {
+        if (goals.some((g) => normT(g.title) === normT(title))) return;     // уже перенесена в лист ЦЕЛИ
+        const g = { id: `G-S-${s(r["ID_факта"]) || "x"}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: null, status: "в работе", origin: { sheet: "СРЕДА", id: s(r["ID_факта"]) } };
+        goals.push(g);
+        nodes.push({ id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: groupOf(r["Статус"]), attrs: { deadline: null } });
+        links.push({ id: `L-${g.id}`, from: owner, to: g.id, type: "plans", status: groupOf(r["Статус"]), facet: "Эксперт", source: "СРЕДА.goals" });
+        addFact(g.id, "goal", `Цель: ${title}`, groupOf(r["Статус"]), { sheet: "СРЕДА", id: s(r["ID_факта"]) });
+        SMART.forEach(([k, q], j) => gaps.push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: q.replace("%", title), hint: "SMART", priority: 3 + j }));
+      });
     }
 
     // ---------- гипотезы: только владельцу и только как вопрос ----------
@@ -200,5 +218,5 @@
   }
 
 
-  return { publish, toGraph, CIRCLES, FREQ_DAYS, FREQ_TEXT, DIST_TEXT, SLOTS, STORY, hash12 };
+  return { publish, toGraph, splitGoals, CIRCLES, FREQ_DAYS, FREQ_TEXT, DIST_TEXT, SLOTS, STORY, hash12 };
 });

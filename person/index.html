@@ -52,7 +52,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
 <header><b>Компаньон человека</b><small>Знает ваших людей, цели и встречи. Отвечает по вашим данным, строит планы и задаёт вопросы, чтобы знать вас лучше.</small><span class="syn" id="who" hidden></span></header>
 <main id="log"></main>
 <div class="chips" id="chips"></div>
-<details><summary>Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
+<details><summary id="wsum">Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
 <form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить" aria-label="Говорить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="9" y="3" width="6" height="11" rx="3"/><g class="line"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></g></svg></button><button class="ic" type="submit" title="Отправить" aria-label="Отправить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill f2" transform="translate(-1.4 1.4)" d="M4 12 20 4l-5 16-4-7z"/><path class="line" d="M4 12 20 4l-5 16-4-7zM11 13l9-9"/></svg></button></form>
 <script src="person-engine.js"></script>
 <script src="person-publish.js"></script>
@@ -83,8 +83,19 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     const h = document.createElement("h3"); h.innerHTML = PICS[sc.kind] || ""; const hs = document.createElement("span"); hs.textContent = title; h.appendChild(hs); d.appendChild(h);
     const head = sc.text.split("\n")[0]; const p = document.createElement("div"); p.textContent = head; d.appendChild(p);
     for (const it of sc.items) { const r = document.createElement("div"); r.className = "it"; r.textContent = it.title; const s = document.createElement("small"); s.textContent = "Почему вам: " + it.why + (it.discuss && it.discuss.length ? ". Обсудить: " + it.discuss.join("; ") : ""); r.appendChild(s); d.appendChild(r); }
+    const extra = sc.text.split("\n").slice(1).filter((l) => l.trim() && !/^\d+\. /.test(l));
+    for (const l of extra) { const e = document.createElement("div"); e.className = "it"; e.textContent = l; d.appendChild(e); }
     if (sc.handoff) { const h = document.createElement("div"); h.className = "hand"; h.textContent = "План на курорте соберёт Компаньон курорта: «" + sc.handoff.ask + "»"; d.appendChild(h); }
     log.appendChild(d); log.scrollTop = log.scrollHeight;
+  }
+  // Ответ сайта о записи (MixarparkPerson.writeResult): блок говорит «записано», только когда сайт это подтвердил.
+  let lastBatch = [];
+  function writeResult(r) {
+    const rej = Array.isArray(r.rejected) ? r.rejected : [];
+    if (r.ok === false) add("bot", "Сайт не смог записать: " + String(r.error || "причина не указана") + ". В таблице ничего не изменилось.");
+    else if (rej.length) add("bot", "Записано не всё. " + rej.map((x) => "Не записано: " + String(x.why || "отказ сайта")).join(". ") + ".");
+    else add("bot", "Записано в вашу таблицу.");
+    emit("companion:person:writeResult", { ok: r.ok !== false && !rej.length, applied: Number(r.applied) || 0, rejected: rej.length });
   }
   function speak(t) { try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "ru-RU"; const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.startsWith("ru")); if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {} }
   function ask(text, voice) {
@@ -92,9 +103,10 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     if (!snap) { add("bot", "Жду данные от сайта. Пока их нет, отвечать не по чему."); return; }
     add("me", text);
     const r = E.respond(snap, state, text, { today, session: hostMode ? "host" : "demo" }); state = r.state; const res = r.result;
-    if (res.scenario && res.scenario.items.length) { card(res.scenario); }
+    if (hostMode && res.writes.length) res.answer = res.answer.replace(/^Записано\./, "Передаю на запись в вашу таблицу.");
+    if (res.scenario && res.scenario.items.length) { card(res.scenario); if (res.gap) add("bot", res.answer.split("\n").pop(), "вопрос, чтобы знать вас лучше"); }
     else add("bot", res.answer, [res.found === "yes" ? "по вашим данным" : res.found === "partial" ? "частично" : res.found === "no" ? "данных нет" : "", res.gap ? "вопрос, чтобы знать вас лучше" : ""].filter(Boolean).join(" · "));
-    if (res.writes.length) { allWrites.push(...res.writes); document.getElementById("writes").textContent = JSON.stringify(allWrites, null, 1); emit("companion:person:write", { writes: res.writes }); }
+    if (res.writes.length) { allWrites.push(...res.writes); lastBatch = res.writes; document.getElementById("writes").textContent = JSON.stringify(allWrites, null, 1); emit("companion:person:write", { writes: res.writes }); }
     if (res.scenario) emit("companion:person:scenario", { scenario: res.scenario });
     emit("companion:person:answer", { question: text, answer: res.answer, intent: res.intent });
     if (voice) speak(res.speech);
@@ -132,6 +144,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   // Подпись «вымышленный человек» — только когда показан синтетический снимок; с данными сайта её нет.
   function label(s) { const w = document.getElementById("who"); if (s && s.synthetic) { w.textContent = "демо на вымышленном человеке: " + (s.person.name || s.person.key); w.hidden = false; } else { w.textContent = ""; w.hidden = true; } }
   label(snap);
+  if (hostMode) document.getElementById("wsum").textContent = "Что отправлено на запись в вашу таблицу";
   if (snap) { add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
   else add("bot", "Жду данные от сайта: снимок человека или выгрузку Мастер-базы.");
   emit("companion:person:ready", { version: snap ? snap.version : null, needsData: !snap });
@@ -142,6 +155,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     if (d.source !== "mixarpark-host") return;
     if (d.type === "ask") ask(String(d.text || ""), false);
     else if (d.type === "load" || d.type === "loadMasterBase") load(d);
+    else if (d.type === "writeResult") writeResult(d.result || {});
     else if (d.type === "reset") { state = null; log.innerHTML = ""; if (snap) add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
   });
 })();

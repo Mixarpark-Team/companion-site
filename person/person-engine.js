@@ -112,7 +112,12 @@
     if (state.pending && (YES.test(t) || NO.test(t))) return YES.test(t) ? "confirm" : "reject";
     if (state.awaitingGap) {
       if (SKIP.test(t)) return "gapSkip";
-      if (!/\?$/.test(t) && !/^(запомни|запиши|спроси|что |кто |когда |где |как |собери|посоветуй)/.test(t)) return "gapAnswer";
+      // команда или вопрос посреди анкеты — не ответ на вопрос анкеты («Мои цели», «Что ты обо мне знаешь?»)
+      const cmd = detectIntent(text, Object.assign({}, state, { awaitingGap: null, pending: null }));
+      if (["summary", "askMe", "capture", "injection", "sensitive", "greeting"].includes(cmd)) return cmd;
+      if (cmd === "scenario" && /\?|^(кого|кто|собери|составь|посоветуй|предложи|хочу|давай|спланируй)/.test(t)) return cmd;
+      const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем) /.test(t) && t.split(/\s+/).length > 3);
+      if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
     }
     if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) ? "sensitive" : "capture";
     if (SENSITIVE.test(t)) return "sensitive";
@@ -217,8 +222,39 @@
     return (lead ? lead + " " : "") + gap.question + (gap.hint && /«/.test(gap.hint) ? ` Например: ${gap.hint}.` : "") + " Можно ответить голосом или сказать «пропусти».";
   }
   /** Что записать в редакцию (листы кабинета) по ответу на задание. Сервер кабинета применяет это в таблице человека. */
+  // Шкалы кабинета (Sphere.gs): частота 1 каждый день … 5 реже; важность 1–5. Слова человека переводим в число до записи.
+  function parseFreq(text) {
+    const t = norm(text);
+    if (/(кажд\w* день|ежедневн|каждый вечер|живем вместе|живём вместе|дома каждый)/.test(t)) return 1;
+    if (/(недел|еженедельн|по (понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)|раз в неделю|выходн)/.test(t)) return 2;
+    if (/(месяц|ежемесячн)/.test(t)) return 3;
+    if (/(квартал|полгода|несколько раз в год|пару раз в год|раз в сезон|сезон)/.test(t)) return 4;
+    if (/(раз в год|реже|редко|почти не|давно не)/.test(t)) return 5;
+    const n = t.match(/(^|\s)([1-5])(\s|$)/); return n ? Number(n[2]) : null;
+  }
+  function parseImportance(text) {
+    const t = norm(text);
+    const n = t.match(/(^|\D)([1-5])(\D|$)/); if (n) return Number(n[2]);
+    const w = { один: 1, единица: 1, два: 2, двойка: 2, три: 3, тройка: 3, четыре: 4, четверка: 4, пять: 5, пятерка: 5 };
+    for (const k of Object.keys(w)) if (new RegExp("(^|\\s)" + k + "(\\s|,|\\.|$)").test(t)) return w[k];
+    if (/(очень важ|самый важ|главн)/.test(t)) return 5;
+    if (/(не очень|не особо|мало)/.test(t)) return 2;
+    return null;
+  }
+  const SCALE_HINT = { "Частота": "Скажите одним из вариантов: каждый день, каждую неделю, каждый месяц, несколько раз в год или реже.", "Важность": "Скажите числом от 1 до 5, где 5 — самый важный." };
+  function goalAppendId(title) { let h = 5381; for (const ch of norm(title)) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return "G-C-" + h.toString(16).padStart(8, "0").slice(-8); }
   function writeForGap(snap, gap, text, today) {
     const key = snap.person.key;
+    if (gap.field === "Частота" || gap.field === "Важность") {
+      const v = gap.field === "Частота" ? parseFreq(text) : parseImportance(text);
+      if (v == null) return { retry: true, hint: SCALE_HINT[gap.field] };
+      return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: v }, said: text };
+    }
+    const goal = (snap.goals || []).find((g) => g.id === gap.node);
+    if (goal && goal.origin && goal.origin.sheet === "СРЕДА") {
+      // цель из анкеты: первый ответ SMART переносит её в лист ЦЕЛИ новой строкой, дальше — правка этой строки
+      return { sheet: "ЦЕЛИ", op: "append", row: { "ID": goalAppendId(goal.title), "Ключ_сущности": key, "Цель": goal.title, [gap.field]: text, "Статус": "в работе", "Создана": today } };
+    }
     if (gap.node === key) return { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": gap.field, "Значение": text, "Время_смысла": "сейчас", "Статус": "со слов", "Создан": today } };
     if (/^G-/.test(gap.node) || /^[SMART]$/.test(gap.field)) return { sheet: "ЦЕЛИ", op: "update", id: gap.node, set: { [gap.field]: text } };
     if (gap.field === "встреча" || gap.field === "интерес") return { sheet: "СРЕДА", op: "append", row: { "Ключ_сущности": key, "Блок": "Компаньон", "Слот": `${gap.field}:${gap.node}`, "Значение": text, "Время_смысла": gap.field === "встреча" ? (parseWhen(text, today) || today) : "сейчас", "Статус": "со слов", "Создан": today } };
@@ -236,13 +272,26 @@
       text = w.row["Значение"]; date = /^\d{4}-/.test(w.row["Время_смысла"]) ? w.row["Время_смысла"] : null;
       const n = snap._byId[node];
       if (topic === "met" && n) { n.attrs.lastSeen = !n.attrs.lastSeen || date > n.attrs.lastSeen ? date : n.attrs.lastSeen; text = `${date ? date.split("-").reverse().join(".") : ""}: ${text}`; }
+      if (topic === "goals") addGoalsFromText(snap, w.row["Значение"], w.row["ID_факта"] || `new-${snap.facts.length + 1}`);
       if (topic === "interests" && n) { n.attrs.interests.push(...norm(w.row["Значение"]).split(/[,;]\s*/)); text = `${n.name}: интересы — ${w.row["Значение"]}`; }
     } else if (w.sheet === "СФЕРА") {
       node = w.id; const col = Object.keys(w.set)[0], val = w.set[col], n = snap._byId[node];
       const map = { "Где_встречаемся": ["where", "where", "обычно видитесь"], "Полезен_мне": ["usefulToMe", "usefulToMe", "чем помогает вам, по вашим словам —"], "Знакомы": ["knownSince", "knownSince", "знакомы"], "Роль": ["role", "role", ""], "Я_полезен": ["iAmUseful", "iAmUseful", "чем вы полезны —"], "Важность": ["importance", "importance", "важность"], "Частота": ["frequency", "frequency", "видитесь"] };
       const [tp, attr, pre] = map[col] || ["note", null, ""];
       topic = tp; if (n && attr) n.attrs[attr] = val;
-      text = `${n ? n.name : node}: ${pre ? pre + " " : ""}${val}`;
+      if (n && col === "Частота") { n.attrs.frequencyDays = FREQ_DAYS[val] || null; }
+      text = `${n ? n.name : node}: ${pre ? pre + " " : ""}${col === "Частота" ? FREQ_TEXT[val] || val : col === "Важность" ? val + " из 5" : val}`;
+    } else if (w.sheet === "ЦЕЛИ" && w.op === "append") {
+      const g = (snap.goals || []).find((x) => norm(x.title) === norm(w.row["Цель"]));
+      const col = ["S", "M", "A", "R", "T"].find((k) => w.row[k]) || "S";
+      if (g) {
+        const old = g.id; g.id = w.row["ID"]; g.origin = { sheet: "ЦЕЛИ", id: g.id }; g[col] = w.row[col];
+        const n = snap._byId[old]; if (n) { n.id = g.id; snap._byId[g.id] = n; }
+        snap._factsBy[g.id] = (snap._factsBy[old] || []); for (const f of snap._factsBy[g.id]) f.node = g.id;
+        for (const gp of snap.gaps || []) if (gp.node === old) { gp.node = g.id; gp.id = gp.id.replace(old, g.id); }
+        if (w.gapId) w.gapId = w.gapId.replace(old, g.id);
+      }
+      node = w.row["ID"]; topic = "smart-" + col; text = w.row[col];
     } else if (w.sheet === "ЦЕЛИ") {
       node = w.id; const col = Object.keys(w.set)[0]; topic = "smart-" + col; text = w.set[col];
       const g = (snap.goals || []).find((x) => x.id === node); if (g) g[col] = text;
@@ -272,6 +321,17 @@
   }
 
   // ---------- сценарии ----------
+  function addGoalsFromText(snap, text, factId) {
+    const parts = String(text || "").split(/\n+|;\s*|\s*\d+[.)]\s+|\.\s+(?=[А-ЯЁA-Z])/).map((x) => x.replace(/^[-–—•\s]+|[.\s]+$/g, "").trim()).filter((x) => x.length >= 4);
+    parts.forEach((title, i) => {
+      if ((snap.goals || []).some((g) => norm(g.title) === norm(title))) return;
+      const g = { id: `G-S-${factId}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: null, status: "в работе", origin: { sheet: "СРЕДА", id: factId } };
+      (snap.goals = snap.goals || []).push(g);
+      const n = { id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: null }, _stems: [] };
+      snap.nodes.push(n); snap._byId[g.id] = n;
+      ["S", "M", "A", "R", "T"].forEach((k, j) => (snap.gaps = snap.gaps || []).push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: ["Что именно должно получиться по цели «%»?", "Как вы поймёте, что цель «%» достигнута: какое число или событие?", "Что у вас уже есть для цели «%» и чего не хватает?", "Зачем вам цель «%», что изменится?", "К какой дате цель «%» и какой первый шаг?"][j].replace("%", title), hint: "SMART", priority: 3 + j }));
+    });
+  }
   function goalsActive(snap) { return (snap.goals || []).filter((g) => !/достигнут|закрыт|отказ/.test(norm(g.status))); }
   function helpersFor(snap, need) {
     const out = [];
@@ -297,6 +357,7 @@
   function weekScenario(snap, state, ctx) {
     const today = state.today;
     const slot = freeSlot(snap);
+    const noFreq = people(snap).filter((n) => n.circle <= 2 && !n.attrs.frequency && !(n.attrs.through && n.status !== "подтверждено"));
     const cands = people(snap).filter((n) => n.circle <= 2 && n.attrs.frequency && n.attrs.frequency > 1).map((n) => {
       const since = n.attrs.lastSeen ? daysBetween(n.attrs.lastSeen, today) : null;
       const due = n.attrs.frequencyDays || FREQ_DAYS[n.attrs.frequency];
@@ -342,7 +403,14 @@
     const short = lacking.length ? `\nСвободного времени на эту неделю не хватает ещё для: ${lacking.join(", ")}. По вашим отметкам вы свободны ${slot.label}, и эти дни уже заняты встречами выше; их стоит перенести на следующую неделю или найти другое время.` : "";
     const text = items.length
       ? `Кого стоит увидеть до ${human(addDays(today, 7))}:\n` + items.map((it, i) => `${i + 1}. ${it.title}${it.where ? `, ${it.where}` : ""}. Почему: ${dot(it.why)}${it.discuss.length ? ` Обсудить: ${it.discuss.join("; ")}.` : ""}`).join("\n") + short
-      : lacking.length ? short.trim() : "По вашим отметкам всех из ближнего круга вы видели вовремя. Скажите, если хотите собрать неделю под цель.";
+      : lacking.length ? short.trim()
+      : noFreq.length ? "" : "По вашим отметкам всех из ближнего круга вы видели вовремя. Скажите, если хотите собрать неделю под цель.";
+    // люди без частоты встреч не отбрасываются молча: говорим, кого не учли, и спрашиваем
+    if (noFreq.length) {
+      const names = noFreq.slice(0, 5).map((n) => n.name).join(", ") + (noFreq.length > 5 ? ` и ещё ${noFreq.length - 5}` : "");
+      const line = items.length ? `\nНе учтены, потому что я не знаю, как часто вы видитесь: ${names}.` : `Чтобы собрать неделю, мне не хватает одного: как часто вы видитесь с близкими. Не знаю этого для: ${names}.`;
+      return { kind: "week", items, lacking, noFrequency: noFreq.map((n) => n.id), text: (text + line).trim(), gap: { node: noFreq[0].id, field: "frequency" } };
+    }
     return { kind: "week", items, lacking, text };
   }
   function goalScenario(snap, state, ctx) {
@@ -479,6 +547,8 @@
     } else if (intent === "gapAnswer") {
       const gap = state.awaitingGap; state.awaitingGap = null;
       const w = Object.assign(writeForGap(snap, gap, text.trim(), state.today), { gapId: gap.id });
+      if (w.retry) { state.awaitingGap = gap; res.answer = `Не получилось понять ответ как число по шкале. ${w.hint}`; res.speech = toSpeech(res.answer); res.gap = gap; res.log = { intent, found: null, session: state.session, turn: state.turns }; res.cacheKey = null; return { state, result: res }; }
+      delete w.retry; delete w.hint;
       applyWrite(snap, w); res.writes.push(w); state.writes.push(w);
       const next = nextGap(snap, state);
       res.answer = next ? askGap(next, state, "Записано.") : "Записано. Больше вопросов у меня пока нет.";
@@ -497,7 +567,7 @@
         res.scenario = out.scenario; res.answer = out.scenario.text; res.found = out.scenario.items.length ? "yes" : "no";
         res.nodes = out.scenario.items.map((i) => i.nodeId).filter(Boolean);
         const g = out.scenario.gap ? gapForTopic(snap, out.scenario.gap) : null;
-        if (g) { res.answer = out.scenario.text; state.awaitingGap = g; state.gapsAsked.push(g.id); res.gap = g; }
+        if (g) { res.answer = out.scenario.text + "\n" + askGap(g, state, ""); res.gap = g; }
       }
     } else {
       const fa = factAnswer(snap, text, state);
