@@ -157,6 +157,23 @@
     if (/\?\s*$/.test(text) && !/^(запомни|запиши|добавь|поставь|хочу|давай)/.test(t)) return true;
     return rest.length > 0 && PERIOD_ONLY.test(rest);
   }
+  // Цель, названная про другого человека: «цель Тихона …», «цель моего брата …», «у Нины цель …», «цель у жены …»
+  const KIN = "(моего|моей|моих|его|ее|её|их|брата|сестры|жены|мужа|сына|дочери|дочки|мамы|матери|папы|отца|друга|подруги|коллеги|начальника|начальницы|шефа|партнера|партнёра|клиента|клиентки|ребенка|ребёнка|детей|соседа|соседки|бабушки|дедушки|тети|тёти|дяди)";
+  function otherGoal(snap, text) {
+    const raw = String(text).replace(/^\s*(запомни|запиши|добавь|поставь)?[\s,:—-]*(что\s+)?/i, "");
+    const m = raw.match(/^(?:(?:новая|еще одна|ещё одна)\s+)?цел[ьи]\s+(?:у\s+)?([А-ЯЁA-Z][а-яёa-z-]+|[а-яё]+)/i) || raw.match(/^у\s+([А-ЯЁ]?[а-яё-]+)\s+(?:есть\s+)?цел/i);
+    if (!m) return null;
+    const w = m[1], wn = norm(w);
+    if (new RegExp("^" + KIN + "$").test(wn)) return { sure: true, name: "" };
+    const person = matchNodes(snap, w).find((n) => n.kind === "person");
+    if (person && /(а|я|ы|и|ой|ей|ого|его|у|ю)$/.test(wn)) return { sure: true, name: person.name };
+    // слово с заглавной, которого нет в сфере («Тихона», «Москва»): чья цель — неясно, ничего не пишем и переспрашиваем
+    // «Цель Тихона стать директором»: имя с заглавной и сразу глагол в неопределённой форме — цель этого человека
+    const after = raw.slice(raw.indexOf(w) + w.length).trim().split(/\s+/)[0] || "";
+    if (/^[А-ЯЁ]/.test(w) && /(а|я|ы|и)$/.test(wn) && /(ть|ти|чь|ться|тись)$/.test(norm(after))) return { sure: true, name: "" };
+    if (/^[А-ЯЁ]/.test(w) && wn.length >= 3) return { sure: false, name: "" };
+    return null;
+  }
   // Слова остановки: заканчивают вопросы и отменяют неподтверждённую запись, ничего не пишут (замечание 28)
   const HALT = /^(стоп|хватит|подожди|погоди|постой|стой|ой|остановись|останови|прекрати|перестань|закончим|заканчивай|заканчиваем|достаточно|отбой|отстань|не сейчас|потом|позже|все хватит|все стоп|всё)(?=$|[\s,.!?-])/;
   const SCEN = {
@@ -193,6 +210,11 @@
       if (cmd === "scenario" && /\?|^(кого|кто|собери|составь|посоветуй|предложи|хочу|давай|спланируй)/.test(t)) return cmd;
       const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем|какой|какая|какое|какие|почему|зачем) /.test(t) && t.split(/\s+/).length > 2);
       if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
+    }
+    if (/цел/.test(t) && /^((запомни|запиши|добавь)[\s,:—-]*)?(у\s+\S+\s+(есть\s+)?цел|(новая\s+)?цел[ьи]\s)/.test(t) && otherGoal(snap, text)) {
+      // «запомни: цель Нины …» — заметка о человеке, как и просили; без «запомни» — не ваша цель
+      if (/^(запомни|запиши)/.test(t)) return SENSITIVE.test(t) && aboutOther(snap, text) ? "sensitive" : "capture";
+      return "otherGoal";
     }
     if (!state.awaitingScenario && isGoalsQuestion(text)) return "summary";
     if (NEW_GOAL.test(t) && !state.awaitingScenario && !/^цел[ьи]$/.test(t)) return "newGoal";
@@ -360,6 +382,15 @@
     if (/^\s*[0-9]/.test(rest)) return null;   // «5 6», «3 2 1» — не одно значение
     return /^\d$/.test(m[1]) ? Number(m[1]) : words[m[1]];
   }
+  // Ответ о частоте пишется сразу, только если в нём нет ничего, кроме частоты и слов о встречах.
+  // «я каждый день на работе», «раз в неделю хожу в спортзал» — частота не встреч с человеком: сначала переспрос (замечание 36).
+  const FREQ_PHRASES = [/кажд(ый|ую|ое|ая|ые)?\s+(день|вечер|утро|неделю|месяц|год|выходные|сезон)/g, /еже(дневн|недельн|месячн|годн)[а-я]*/g, /через день/g, /(\d+|[а-я]+\s+)?раз(а)?\s+в\s+(\d+\s+|[а-я]+\s+)?(дн[а-я]*|день|дня|недел[а-я]*|месяц[а-я]*|год[а-я]*|лет|квартал|сезон|полгода)/g, /по\s+(выходным|будням|понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям)/g, /(несколько|пару)\s+раз\s+в\s+(год|месяц|неделю)/g, /(почти не|давно не|редко|реже|изредка|живем вместе)/g];
+  const FREQ_FILLER = new Set("мы с со ним ней ними видимся видимся встречаемся созваниваемся общаемся пересекаемся переписываемся списываемся говорим болтаем обычно примерно где то где-то около бывает вместе да ну как правило раза раз в во по на и или иногда часто чаще всего тоже так вот точно стараемся получается это минимум максимум хотя бы не меньше больше наверное вроде".split(" "));
+  function freqResidual(text) {
+    let t = norm(text).replace(/[«»"'.!?;:,—–-]+/g, " ");
+    for (const re of FREQ_PHRASES) t = t.replace(re, " ");
+    return t.split(/\s+/).filter((w) => w && !FREQ_FILLER.has(w) && !/^\d+$/.test(w) && !/^[1-5]$/.test(w)).join(" ");
+  }
   /** Интервал между встречами в днях → шкала кабинета: 1 каждый день, 2 неделя, 3 месяц, 4 несколько раз в год, 5 реже. */
   function toScale(days) {
     if (days <= 2) return 1;
@@ -383,7 +414,8 @@
     if (gap.field === "Частота" || gap.field === "Важность") {
       const v = gap.field === "Частота" ? parseFreq(text) : parseImportance(text);
       if (v == null) return { retry: true, hint: SCALE_HINT[gap.field] };
-      return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: v }, said: text };
+      const extra = gap.field === "Частота" && scaleNumber(norm(text).trim()) == null ? freqResidual(text) : "";
+      return { sheet: "СФЕРА", op: "update", id: gap.node, set: { [gap.field]: v }, said: text, ...(extra ? { confirmFreq: true } : {}) };
     }
     const goal = (snap.goals || []).find((g) => g.id === gap.node);
     if (goal && goal.origin && goal.origin.sheet === "СРЕДА") {
@@ -747,6 +779,12 @@
         res.gap = p.gap;
       } else if (intent === "confirm") { applyWrite(snap, p.write); res.writes.push(p.write); state.writes.push(p.write); res.answer = "Записано." + (p.unknownPerson ? " Этого человека пока нет в вашей сфере: добавить его, когда будет минута, можно в «Мой мир»." : ""); }
       else res.answer = "Хорошо, не записываю.";
+    } else if (intent === "otherGoal" || (intent === "newGoal" && otherGoal(snap, text))) {
+      // «Цель Тихона стать директором» — цель другого человека, в ваши цели не пишется (замечание 37)
+      const who = otherGoal(snap, text) || { sure: true, name: "" };
+      res.answer = who.sure
+        ? `Похоже, это цель другого человека${who.name ? `: ${who.name}` : ""}. В ваши цели её не записываю. Отметить её заметкой можно словами «запомни: …», а свою цель — «моя цель — …».`
+        : `Не понял, чья это цель. Если ваша, скажите «моя цель — …». Если другого человека, скажите «запомни: …». Пока ничего не записываю.`;
     } else if (intent === "newGoal") {
       const raw = text.replace(NEW_GOAL_STRIP, "").replace(/[.\s]+$/, "").trim();
       const title = cap(raw);
@@ -778,7 +816,13 @@
       const w = Object.assign(writeForGap(snap, gap, text.trim(), state.today), { gapId: gap.id });
       if (w.retry) { state.awaitingGap = gap; res.answer = `Не получилось понять ответ как число по шкале. ${w.hint}`; res.speech = toSpeech(res.answer); res.gap = gap; res.log = { intent, found: null, session: state.session, turn: state.turns }; res.cacheKey = null; return { state, result: res }; }
       delete w.retry; delete w.hint;
-      if (!(w.sheet === "СФЕРА" && w.set && ("Частота" in w.set || "Важность" in w.set))) {
+      const scaleNow = w.sheet === "СФЕРА" && w.set && ("Частота" in w.set || "Важность" in w.set) && !w.confirmFreq;
+      if (w.confirmFreq) {
+        // в ответе есть посторонние слова: переспросить частоту встреч, записать только после «да»
+        delete w.confirmFreq; const n = snap._byId[gap.node];
+        state.pending = { write: w, gap, echo: `${n ? n.name + ": " : ""}видитесь ${FREQ_TEXT[w.set["Частота"]]}` };
+        res.answer = `В ответе есть не только частота встреч. Записать: ${state.pending.echo}? Скажите «да» или «нет».`; res.found = "pending";
+      } else if (!scaleNow) {
         // свободный ответ сначала подтверждается, как «запомни»: случайная фраза или «ой, подожди» без «да» в таблицу не уходят (замечание 28)
         state.pending = { write: w, gap, echo: gapEcho(snap, gap, text.trim()) };
         res.answer = `Записать: ${state.pending.echo}? Скажите «да» или «нет».`; res.found = "pending";
