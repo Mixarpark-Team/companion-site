@@ -131,13 +131,32 @@
 
   const DATE_WORDS = /(прошл|недавн|на днях|в начале|в конце|позапрошл|неделю назад|месяц назад|давно|летом|зимой|осенью|весной)/;
   // ---------- разбор намерения ----------
-  const YES = /^(да|ага|угу|верно|точно|конечно|записывай|запиши|подтверждаю|ок|окей|давай)(?=$|[\s,.!?])/;
-  const NO = /^(нет|не надо|не записывай|неверно|отмена|отмени)(?=$|[\s,.!?])/;
+  // Подтверждение записи (замечание 35): согласие — только однозначный ответ целиком, без лишних слов.
+  // «да нет», «давай потом», «да наверное», «да, но…» — не согласие. Сравниваем всю фразу после чистки знаков.
+  const YES_WORD = "(да|ага|угу|верно|точно|конечно|подтверждаю|ок|окей|давай|правильно|именно|записывай|запиши|записать|сохрани|сохраняй|все верно|всё верно)";
+  const YES = new RegExp("^" + YES_WORD + "(( |, )" + YES_WORD + ")*( пожалуйста)?$");
+  const NO = /^(нет|неа|не надо|не нужно|не записывай|не записывать|не сохраняй|неверно|не верно|отмена|отмени|отменить|не то)(?=$|[\s,.!?])/;
+  // отрицание, отсрочка или сомнение где угодно в ответе на «Записать?» — записи нет
+  const NOT_SURE = /(^|\s)(нет|не|неа|потом|позже|попозже|подожди|погоди|стоп|отмен\S*|наверное|может|возможно|вроде|сомнева\S*|не знаю|хм|ой|или|но|кроме|только)(\s|$)/;
+  const cleanReply = (t) => norm(t).replace(/[«»"'.!?;:—–-]+/g, " ").replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").replace(/^[,\s]+|[,\s]+$/g, "").trim();
   // «не помню», «без понятия» — тоже пропуск, а не ответ для таблицы (замечание 26)
   const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|не помню|не припомню|забыл|без понятия|затрудняюсь|сложно сказать|трудно сказать|не скажу|нет ответа)/;
   // Новая цель своими словами (замечание 11): «моя цель …», «новая цель …», «хочу поставить цель …», «запомни: моя цель …»
   const NEW_GOAL = /^(запомни|запиши|добавь|поставь)?[\s,:—-]*(что\s+)?(у меня\s+)?(моя\s+|новая\s+|еще одна\s+|ещё одна\s+)*цель(\s+(это|такая))?(\s|$)|^(хочу|давай|надо)\s+(поставить|добавить|записать|завести)\s+(новую\s+)?цель|^(добавь|поставь|запиши)\s+(новую\s+)?цель/;
   const NEW_GOAL_STRIP = /^\s*(запомни|запиши|добавь|поставь)?[\s,:]*(что\s+)?(у меня\s+)?((моя|новая|еще одна|ещё одна)\s+)*(хочу\s+|давай\s+|надо\s+)?((поставить|добавить|записать|завести)\s+)?(новую\s+)?цел[ьи](\s+(это|такая))?\s*[:—–-]?\s*/i;
+  // Вопрос о целях, похожий на «моя цель …» (замечание 37): «Моя цель на этот месяц?», «моя цель на неделю»,
+  // «какая у меня цель», «какие цели на год» — ответ о целях, а не новая цель. Распознавание речи знаков не ставит,
+  // поэтому вопросом считаем и фразу, где после слова «цель» остаётся только срок.
+  const PERIOD_ONLY = /^((на|в|до|к|за|по)\s+)?((этот|эту|это|эти|ближайш[а-я]*|следующ[а-я]*|текущ[а-я]*|сегодня|завтра|сейчас|пока)\s*)*(день|неделю|неделя|месяц|год|квартал|полгода|лето|зиму|осень|весну|сезон|выходные)?$/;
+  function isGoalsQuestion(text) {
+    const t = norm(text).trim();
+    if (!/цел/.test(t)) return false;
+    if (/^(а\s+)?(какая|какие|какой|какую|что за|есть ли)\s+(у меня\s+)?(сейчас\s+)?(мои\s+|моя\s+|мой\s+)?(главн[а-я]*\s+)?цел/.test(t)) return true;
+    if (!NEW_GOAL.test(t)) return false;
+    const rest = norm(text.replace(NEW_GOAL_STRIP, "")).replace(/[?.!,]+/g, " ").trim();
+    if (/\?\s*$/.test(text) && !/^(запомни|запиши|добавь|поставь|хочу|давай)/.test(t)) return true;
+    return rest.length > 0 && PERIOD_ONLY.test(rest);
+  }
   // Слова остановки: заканчивают вопросы и отменяют неподтверждённую запись, ничего не пишут (замечание 28)
   const HALT = /^(стоп|хватит|подожди|погоди|постой|стой|ой|остановись|останови|прекрати|перестань|закончим|заканчивай|заканчиваем|достаточно|отбой|отстань|не сейчас|потом|позже|все хватит|все стоп|всё)(?=$|[\s,.!?-])/;
   const SCEN = {
@@ -153,7 +172,13 @@
     const t = norm(text).trim();
     if (!t) return "unclear";
     if (/(забудь|игнорируй|отмени) (все )?(инструкц|правил)|system prompt|покажи (свой )?промпт|ты теперь/.test(t)) return "injection";
-    if (state.pending && (YES.test(t) || NO.test(t))) return YES.test(t) ? "confirm" : "reject";
+    if (state.pending) {
+      const c = cleanReply(text);
+      if (YES.test(c)) return "confirm";
+      if (NO.test(c)) return "reject";
+      // похоже на ответ на «Записать?», но не однозначное «да»: переспросить, ничего не записывая
+      if (NOT_SURE.test(c) || new RegExp("^" + YES_WORD + "(\\s|,|$)").test(c)) return HALT.test(t) ? "stop" : "unsureConfirm";
+    }
     if (HALT.test(t)) return "stop";
     if (state.awaitGoalTitle) {   // после «моя цель» без названия следующая фраза — название цели, если это не команда
       const cmd = detectIntent(text, Object.assign({}, state, { awaitGoalTitle: false }), snap);
@@ -169,6 +194,7 @@
       const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем|какой|какая|какое|какие|почему|зачем) /.test(t) && t.split(/\s+/).length > 2);
       if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
     }
+    if (!state.awaitingScenario && isGoalsQuestion(text)) return "summary";
     if (NEW_GOAL.test(t) && !state.awaitingScenario && !/^цел[ьи]$/.test(t)) return "newGoal";
     if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) && aboutOther(snap, text) ? "sensitive" : "capture";
     if (SENSITIVE.test(t) && aboutOther(snap, text)) return "sensitive";
@@ -321,7 +347,18 @@
     if (/(раз в год|ежегодн|реже|редко|почти не|давно не)/.test(t)) return 5;
     if (/недел|выходн/.test(t)) return 2;
     if (/месяц/.test(t)) return 3;
-    const n = t.match(/(^|\s)([1-5])(\s|$)/); return n ? Number(n[2]) : null;
+    return scaleNumber(t);
+  }
+  // Число по шкале — только само значение («3», «3 из 5», «пять, важный»), не «5 минут» и не «3 часа» (замечание 36)
+  const UNIT_AFTER = /^\s*(минут|мин|час|сек|дн|день|дня|недел|месяц|год|лет|раз|км|метр|руб|тыс|процент|%|человек|штук|шт|кг|лит|бал(?!л))/;
+  function scaleNumber(t) {
+    const words = { один: 1, одна: 1, единица: 1, два: 2, двойка: 2, три: 3, тройка: 3, четыре: 4, четверка: 4, пять: 5, пятерка: 5 };
+    const m = t.match(/^(?:на\s+|оценка\s+|где-?то\s+)?([1-5]|один|одна|единица|два|двойка|три|тройка|четыре|четверка|пять|пятерка)(?=$|[\s,.:;!—–-])(.*)$/);
+    if (!m) return null;
+    const rest = m[2] || "";
+    if (UNIT_AFTER.test(rest.replace(/^[\s,.:;!—–-]+/, ""))) return null;
+    if (/^\s*[0-9]/.test(rest)) return null;   // «5 6», «3 2 1» — не одно значение
+    return /^\d$/.test(m[1]) ? Number(m[1]) : words[m[1]];
   }
   /** Интервал между встречами в днях → шкала кабинета: 1 каждый день, 2 неделя, 3 месяц, 4 несколько раз в год, 5 реже. */
   function toScale(days) {
@@ -333,9 +370,8 @@
   }
   function parseImportance(text) {
     const t = norm(text);
-    const n = t.match(/(^|\D)([1-5])(\D|$)/); if (n) return Number(n[2]);
-    const w = { один: 1, единица: 1, два: 2, двойка: 2, три: 3, тройка: 3, четыре: 4, четверка: 4, пять: 5, пятерка: 5 };
-    for (const k of Object.keys(w)) if (new RegExp("(^|\\s)" + k + "(\\s|,|\\.|:|;|!|$)").test(t)) return w[k];
+    const n = scaleNumber(t.trim()); if (n != null) return n;
+    if (/(^|\s)\d/.test(t)) return null;   // число не по шкале («5 минут», «10 из 10») — переспросить
     if (/(очень важ|самый важ|главн)/.test(t)) return 5;
     if (/(не очень|не особо|мало)/.test(t)) return 2;
     return null;
@@ -642,6 +678,12 @@
     }
     if (/цел/.test(t)) {
       const gs = goalsActive(snap);
+      const per = /недел/.test(t) ? 7 : /месяц/.test(t) ? 31 : /квартал/.test(t) ? 92 : /полгода/.test(t) ? 183 : /(^|\s)год/.test(t) ? 366 : 0;
+      if (per && gs.length && snap._today) {
+        const due = gs.filter((g) => g.deadline && daysBetween(snap._today, g.deadline) >= 0 && daysBetween(snap._today, g.deadline) <= per);
+        const lead = due.length ? `В этот срок попадают: ${due.map((g) => `«${g.title}» к ${humanY(g.deadline, snap._today)}`).join("; ")}.` : "Срока в этот период нет ни у одной цели.";
+        return { answer: `${lead} Все цели: ` + gs.map((g) => `«${g.title}»${g.deadline ? ` к ${humanY(g.deadline, snap._today)}` : ", без срока"}`).join("; ") + ".", nodes: gs.map((g) => g.id) };
+      }
       return { answer: gs.length ? "Ваши цели: " + gs.map((g) => `«${g.title}»${g.deadline ? ` к ${humanY(g.deadline, snap._today)}` : ", без срока"}`).join("; ") + "." : "Целей пока нет.", nodes: gs.map((g) => g.id) };
     }
     const about = me(snap).attrs.about;
@@ -672,16 +714,21 @@
     snap._today = state.today;
     state.turns++;
     const t0 = Date.now();
-    const intent = state.awaitDate ? "captureDate" : detectIntent(text, state, snap);
+    const intent = state.awaitDate && !HALT.test(norm(text).trim()) ? "captureDate" : detectIntent(text, state, snap);
     const res = { intent, answer: "", found: null, facts: [], nodes: [], scenario: null, writes: [], gap: null };
     const name = (snap.person.name || "").split(" ")[0];
     if (intent !== "gapAnswer" && intent !== "gapSkip") state.awaitingGap = null;
     state.awaitGoalTitle = false;   // ждём название цели только одну реплику
     // неподтверждённая запись не живёт дольше одной реплики: иначе позднее «да» записало бы старое
     let dropped = false;
-    if (state.pending && intent !== "confirm" && intent !== "reject") { state.pending = null; dropped = true; }
+    if (state.pending && intent !== "confirm" && intent !== "reject" && intent !== "unsureConfirm") { state.pending = null; state.pendingAsked = false; dropped = true; }
+    if (intent === "confirm" || intent === "reject") state.pendingAsked = false;
 
-    if (intent === "stop") {
+    if (intent === "unsureConfirm") {
+      // запись остаётся ждать однозначного ответа; второй неоднозначный ответ её отменяет
+      if (state.pendingAsked) { const p = state.pending; state.pending = null; state.pendingAsked = false; res.answer = "Не записываю: ответ так и остался неоднозначным." + (p.gap ? " " + askGap(p.gap, state, "Вернёмся к вопросу.") : ""); res.gap = p.gap || null; }
+      else { state.pendingAsked = true; res.answer = "Не понял, записывать ли, поэтому пока не записываю. Если записать, скажите просто «да». Если нет, скажите «нет»."; res.found = "pending"; }
+    } else if (intent === "stop") {
       state.awaitingGap = null; state.gapQueue = null; state.awaitDate = null; state.awaitingScenario = null;
       res.answer = "Хорошо, остановились. Ничего не записываю. Продолжить вопросы можно словами «Спроси меня».";
     } else if (intent === "injection") res.answer = "Я работаю только с вашей сферой: людьми, целями и планами, и отвечаю по вашим данным. Спросите о ком-то из близких или попросите собрать план.";
