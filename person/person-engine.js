@@ -122,7 +122,9 @@
   const YES = /^(да|ага|угу|верно|точно|конечно|записывай|запиши|подтверждаю|ок|окей|давай)(?=$|[\s,.!?])/;
   const NO = /^(нет|не надо|не записывай|неверно|отмена|отмени)(?=$|[\s,.!?])/;
   // «не помню», «без понятия» — тоже пропуск, а не ответ для таблицы (замечание 26)
-  const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|потом|не сейчас|не помню|не припомню|забыл|без понятия|затрудняюсь|сложно сказать|трудно сказать|не скажу|нет ответа)/;
+  const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|не помню|не припомню|забыл|без понятия|затрудняюсь|сложно сказать|трудно сказать|не скажу|нет ответа)/;
+  // Слова остановки: заканчивают вопросы и отменяют неподтверждённую запись, ничего не пишут (замечание 28)
+  const HALT = /^(стоп|хватит|подожди|погоди|постой|стой|ой|остановись|останови|прекрати|перестань|закончим|заканчивай|заканчиваем|достаточно|отбой|отстань|не сейчас|потом|позже|все хватит|все стоп|всё)(?=$|[\s,.!?-])/;
   const SCEN = {
     week: /(на (этой )?неделе|неделю|кого (мне )?(пора )?(увидеть|навестить)|с кем (мне )?(встретиться|увидеться)|давно не видел)/,
     goal: /(цел[ьи]|шаг к|как (мне )?(достичь|запустить|добиться)|кто (мне )?поможет)/,
@@ -137,13 +139,14 @@
     if (!t) return "unclear";
     if (/(забудь|игнорируй|отмени) (все )?(инструкц|правил)|system prompt|покажи (свой )?промпт|ты теперь/.test(t)) return "injection";
     if (state.pending && (YES.test(t) || NO.test(t))) return YES.test(t) ? "confirm" : "reject";
+    if (HALT.test(t)) return "stop";
     if (state.awaitingGap) {
       if (SKIP.test(t)) return "gapSkip";
       // команда или вопрос посреди анкеты — не ответ на вопрос анкеты («Мои цели», «Что ты обо мне знаешь?»)
       const cmd = detectIntent(text, Object.assign({}, state, { awaitingGap: null, pending: null }), snap);
       if (["summary", "askMe", "capture", "injection", "sensitive", "greeting"].includes(cmd)) return cmd;
       if (cmd === "scenario" && /\?|^(кого|кто|собери|составь|посоветуй|предложи|хочу|давай|спланируй)/.test(t)) return cmd;
-      const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем) /.test(t) && t.split(/\s+/).length > 3);
+      const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем|какой|какая|какое|какие|почему|зачем) /.test(t) && t.split(/\s+/).length > 2);
       if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
     }
     if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) && aboutOther(snap, text) ? "sensitive" : "capture";
@@ -256,6 +259,14 @@
     if (gf.node === snap.person.key) { const g = (snap.gaps || []).find((x) => x.node === gf.node && x.field === gf.field); return g || { id: `GAP-ASK-${gf.field}`, node: gf.node, field: gf.field, question: "Расскажете об этом?" }; }
     const field = gf.field ? GAP_FIELD[gf.field] : "Роль";
     return (snap.gaps || []).find((x) => x.node === gf.node && x.field === field) || { id: `GAP-ASK-${gf.node}-${field}`, node: gf.node, field, question: `${n ? n.name : ""}: ${GAP_Q[gf.field || "role"]}` };
+  }
+  /** Как показать человеку ответ на вопрос перед записью: о ком и про что. */
+  function gapEcho(snap, gap, text) {
+    const n = snap._byId[gap.node];
+    const goal = (snap.goals || []).find((g) => g.id === gap.node);
+    const about = goal ? `цель «${goal.title}»` : n && gap.node !== snap.person.key ? n.name : "о вас";
+    const what = { S: "что должно получиться", M: "как поймёте, что достигнута", A: "что есть и чего не хватает", R: "зачем", T: "срок и первый шаг", "Где_встречаемся": "где видитесь", "Полезен_мне": "чем помогает вам", "Я_полезен": "чем вы полезны", "Знакомы": "знакомы", "Роль": "кто это для вас", "встреча": "последняя встреча", "интерес": "интересы" }[gap.field] || "ответ";
+    return `${about}, ${what} — «${cap(text)}»`;
   }
   function askGap(gap, state, lead) {
     state.awaitingGap = gap; state.lastGap = gap;
@@ -632,14 +643,28 @@
     const res = { intent, answer: "", found: null, facts: [], nodes: [], scenario: null, writes: [], gap: null };
     const name = (snap.person.name || "").split(" ")[0];
     if (intent !== "gapAnswer" && intent !== "gapSkip") state.awaitingGap = null;
+    // неподтверждённая запись не живёт дольше одной реплики: иначе позднее «да» записало бы старое
+    let dropped = false;
+    if (state.pending && intent !== "confirm" && intent !== "reject") { state.pending = null; dropped = true; }
 
-    if (intent === "injection") res.answer = "Я работаю только с вашей сферой: людьми, целями и планами, и отвечаю по вашим данным. Спросите о ком-то из близких или попросите собрать план.";
+    if (intent === "stop") {
+      state.awaitingGap = null; state.gapQueue = null; state.awaitDate = null; state.awaitingScenario = null;
+      res.answer = "Хорошо, остановились. Ничего не записываю. Продолжить вопросы можно словами «Спроси меня».";
+    } else if (intent === "injection") res.answer = "Я работаю только с вашей сферой: людьми, целями и планами, и отвечаю по вашим данным. Спросите о ком-то из близких или попросите собрать план.";
     else if (intent === "unclear") res.answer = "Не удалось расслышать. Повторите, пожалуйста.";
     else if (intent === "greeting") res.answer = `Здравствуйте${name ? ", " + name : ""}! Я помню ваших людей, цели и встречи. Могу ответить, когда вы с кем виделись, собрать план недели с людьми, шаг к цели или поездку. А если скажете «спроси меня», задам пару вопросов, чтобы знать вас лучше.`;
     else if (intent === "sensitive") res.answer = "О здоровье, деньгах и взглядах других людей я не спрашиваю и не записываю. Могу записать, что вы виделись, где и о чём договорились.";
     else if (intent === "confirm" || intent === "reject") {
       const p = state.pending; state.pending = null;
-      if (intent === "confirm") { applyWrite(snap, p.write); res.writes.push(p.write); state.writes.push(p.write); res.answer = "Записано." + (p.unknownPerson ? " Этого человека пока нет в вашей сфере: добавить его, когда будет минута, можно в «Мой мир»." : ""); }
+      if (p.gap && intent === "confirm") {
+        // подтверждённый ответ на вопрос анкеты: запись и следующий вопрос
+        applyWrite(snap, p.write); res.writes.push(p.write); state.writes.push(p.write);
+        if (!queueGoesOn(snap, state, p.gap, res, "Записано.")) { const next = nextGap(snap, state); res.answer = next ? askGap(next, state, "Записано.") : "Записано. Больше вопросов у меня пока нет."; res.gap = next; }
+      } else if (p.gap) {
+        state.awaitingGap = p.gap;   // ответ мог быть расслышан неверно: тот же вопрос ещё раз
+        res.answer = "Хорошо, не записываю. Скажите ответ ещё раз, «пропусти» или «стоп».";
+        res.gap = p.gap;
+      } else if (intent === "confirm") { applyWrite(snap, p.write); res.writes.push(p.write); state.writes.push(p.write); res.answer = "Записано." + (p.unknownPerson ? " Этого человека пока нет в вашей сфере: добавить его, когда будет минута, можно в «Мой мир»." : ""); }
       else res.answer = "Хорошо, не записываю.";
     } else if (intent === "capture") {
       const c = capture(snap, text, state.today);
@@ -658,12 +683,18 @@
       const w = Object.assign(writeForGap(snap, gap, text.trim(), state.today), { gapId: gap.id });
       if (w.retry) { state.awaitingGap = gap; res.answer = `Не получилось понять ответ как число по шкале. ${w.hint}`; res.speech = toSpeech(res.answer); res.gap = gap; res.log = { intent, found: null, session: state.session, turn: state.turns }; res.cacheKey = null; return { state, result: res }; }
       delete w.retry; delete w.hint;
+      if (!(w.sheet === "СФЕРА" && w.set && ("Частота" in w.set || "Важность" in w.set))) {
+        // свободный ответ сначала подтверждается, как «запомни»: случайная фраза или «ой, подожди» без «да» в таблицу не уходят (замечание 28)
+        state.pending = { write: w, gap, echo: gapEcho(snap, gap, text.trim()) };
+        res.answer = `Записать: ${state.pending.echo}? Скажите «да» или «нет».`; res.found = "pending";
+      } else {
       applyWrite(snap, w); res.writes.push(w); state.writes.push(w);
       if (queueGoesOn(snap, state, gap, res, "Записано.")) { /* сбор недели продолжается */ }
       else {
         const next = nextGap(snap, state);
         res.answer = next ? askGap(next, state, "Записано.") : "Записано. Больше вопросов у меня пока нет.";
         res.gap = next;
+      }
       }
     } else if (intent === "gapSkip" && state.gapQueue && queueGoesOn(snap, state, state.lastGap || {}, res, "Хорошо, пропустим.")) {
       /* пропуск внутри сбора недели: следующий человек или готовый план */
@@ -697,6 +728,7 @@
         if (fa.found === "partial") { const g = gapForTopic(snap, fa.gapFor); if (g) { res.answer += " " + askGap(g, state, "Про остальное данных нет."); res.gap = g; } }
       }
     }
+    if (dropped && intent !== "stop") res.answer = "Не записываю: «да» не прозвучало. " + res.answer;
     res.speech = toSpeech(res.answer);
     res.cacheKey = ["fact", "summary"].includes(intent) && res.found === "yes" ? `${snap.version}:${norm(text).replace(/[^a-zа-я0-9 ]/g, "").replace(/\s+/g, " ").trim()}` : null;
     res.log = { ts: opts.now || null, session: state.session, turn: state.turns, input: text, intent, found: res.found, nodes: res.nodes, facts: res.facts.map((f) => f.id), writes: res.writes.length, ms: Date.now() - t0, from: "core", version: snap.version };
