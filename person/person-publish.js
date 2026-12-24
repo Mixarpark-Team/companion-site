@@ -41,7 +41,7 @@
     ["Частота", "{n}: как часто вы видитесь?", "«Раз в месяц»"],
     ["Где_встречаемся", "{n}: где вы обычно видитесь?", "«У него на даче или созваниваемся»"],
     ["Важность", "{n}: насколько это важный для вас человек, от 1 до 5, и почему?", "«Пять: с ним я обсуждаю все решения»"],
-    ["Полезен_мне", "{n}: чем ценен в вашей жизни, чем помогает?", "«Поддерживает, когда трудно»"],
+    ["Полезен_мне", "{n}: чем помогает вам, что значит в вашей жизни?", "«Поддерживает, когда трудно»"],
     ["Я_полезен", "{n}: чем вы полезны этому человеку?", "«Помогаю с маркетингом его школы»"],
     ["Через", "{n}: с кем может вас свести?", "«Знаком с директором курорта»"],
   ];
@@ -119,8 +119,8 @@
       if (freq) addFact(n.id, "frequency", `${n.name}: видитесь ${FREQ_TEXT[freq]}`, group, src);
       addFact(n.id, "where", n.attrs.where && `${n.name}: обычно видитесь ${n.attrs.where}`, group, src);
       addFact(n.id, "knownSince", n.attrs.knownSince && `${n.name}: знакомы ${n.attrs.knownSince}`, group, src);
-      addFact(n.id, "usefulToMe", n.attrs.usefulToMe && `${n.name}: чем ценен для вас — ${n.attrs.usefulToMe}`, group, src);
-      addFact(n.id, "iAmUseful", n.attrs.iAmUseful && `${n.name}: чем вы полезны — ${n.attrs.iAmUseful}`, group, src);
+      addFact(n.id, "usefulToMe", n.attrs.usefulToMe && `${n.name}: чем помогает вам, по вашим словам — «${n.attrs.usefulToMe}»`, group, src);
+      addFact(n.id, "iAmUseful", n.attrs.iAmUseful && `${n.name}: чем вы полезны, по вашим словам — «${n.attrs.iAmUseful}»`, group, src);
       if (n.attrs.importance) addFact(n.id, "importance", `${n.name}: важность ${n.attrs.importance} из 5`, group, src);
       links.push({ id: `L-${r["ID"]}`, from: owner, to: n.id, type: n.kind === "community" ? "member_of" : n.kind === "place" ? "visited" : "knows", status: group, facet: n.facet, circle: n.circle, source: "СФЕРА" });
       // задания на сбор: один порядок рассказа, сначала ядро и ближний круг
