@@ -521,6 +521,32 @@ const CFG = window.VP_CONFIG || {};
     rec.start();
   }
 
+  // ---------- живой статус склона ----------
+  // Вопрос о склонах, трассах и часах работы: Компаньон сверяется с сайтом курорта (страница
+  // «Режим работы») через n8n и добавляет к ответу, что там написано сейчас. Ответ держим 10 минут.
+  const LIVE_RE = /склон|трасс|подъ[её]мник|канатк|бугел|кресельн|катани|катат|работает ли|открыт|во сколько|режим работы|часы работы/i;
+  const LIVE_RESORTS = { "zolotaya-dolina": true };
+  async function liveStatus() {
+    if (!(CFG.liveUrl && LIVE_RESORTS[S.resortId])) return null;
+    const c = S.live && S.live[S.resortId];
+    if (c && Date.now() - c.at < 10 * 60 * 1000) return c.data;
+    const r = await withTimeout(fetch(CFG.liveUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ resortId: S.resortId }) }), 6000);
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j.status !== "LIVE") return null;
+    S.live = S.live || {}; S.live[S.resortId] = { at: Date.now(), data: j };
+    return j;
+  }
+  function liveLine(j) {
+    const parts = [];
+    if (j.slopes) parts.push(j.slopes.replace(/^Р/, "р").replace(/\s+/g, " ").replace(/[.\s]+$/, ""));
+    if (j.today) parts.push(j.today.hours === "закрыт" || /закрыт|выходн/i.test(j.today.hours) ? "сегодня склон закрыт" : "сегодня склон работает " + j.today.hours.replace("–", " до ").replace(/^/, "с "));
+    if (!parts.length) return "";
+    const t = new Date(j.checkedAt || Date.now());
+    const hm = t.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    return "По сайту курорта на " + hm + ": " + parts.join(", ") + ".";
+  }
+
   // ---------- один ход ----------
   async function ask(q) {
     input.value = "";
@@ -540,8 +566,14 @@ const CFG = window.VP_CONFIG || {};
     const tEngine = performance.now() - t0;
     const turn = (S.turn = (S.turn || 0) + 1);
     stopSpeaking();
-    let answer = result.answer, speech = result.answer, via = "данные курорта";
     if (V.on) setVoice("thinking");
+    if (LIVE_RE.test(q) && result.intent !== "injection" && !result.clarify) {
+      try {
+        const j = await liveStatus(); const line = j && liveLine(j);
+        if (line && turn === S.turn) { result.answer = result.answer + "\n\n" + line; (result.context = result.context || []).unshift({ topic: "Сейчас на сайте курорта", text: line, status: "live" }); }
+      } catch (e) { /* сайт курорта молчит: отвечаем по данным */ }
+    }
+    let answer = result.answer, speech = result.answer, via = "данные курорта";
     try { const better = await rephrase(q, result); if (better) { answer = better.text; speech = better.speech; via = "Gemini по данным курорта"; } } catch (e) { /* остаёмся на ответе ядра */ }
     if (turn !== S.turn) return; // гость уже задал следующий вопрос
     const tAll = performance.now() - t0;
