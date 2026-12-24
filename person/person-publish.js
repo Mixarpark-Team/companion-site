@@ -79,7 +79,7 @@
   }
   // Срок цели словами: «за три месяца», «через месяц», «в течение года», «до 1 марта», «к 15.03», «к концу года».
   const MONTHS_GEN = ["январ", "феврал", "март", "апрел", "ма[яй]", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"];
-  const NUM_WORDS = { один: 1, одну: 1, одна: 1, два: 2, две: 2, пару: 2, пара: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, двенадцать: 12 };
+  const NUM_WORDS = { один: 1, одну: 1, одна: 1, одного: 1, одной: 1, два: 2, две: 2, двух: 2, пару: 2, пара: 2, пары: 2, три: 3, трех: 3, четыре: 4, четырех: 4, пять: 5, пяти: 5, шесть: 6, шести: 6, семь: 7, семи: 7, восемь: 8, восьми: 8, девять: 9, девяти: 9, десять: 10, десяти: 10, двенадцать: 12, двенадцати: 12 };
   const iso = (d) => d.toISOString().slice(0, 10);
   /** Дата срока по тексту цели; base — от какой даты считать «через месяц» (дата записи или публикации). null, если срока нет. */
   function deadlineOf(text, base) {
@@ -95,8 +95,13 @@
     for (const [re, mo, day] of SEASON) if (re.test(t)) return future(new Date(Date.UTC(b.getUTCFullYear(), mo, day)));
     if (/к концу года|до конца года/.test(t)) return b.getUTCFullYear() + "-12-31";
     if (/к концу месяца|до конца месяца/.test(t)) return iso(new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + 1, 0)));
+    // «за ближайшие три месяца», «в течение следующих двух недель», «в ближайший год» (замечание 31)
+    const ADJ = "(?:(?:ближайш|следующ|эти|эту|этот|этих|предстоящ)[а-я]*\\s+)?";
+    const m4 = t.match(/(?:^|[^а-я])в\s+(?:ближайш|следующ)[а-я]*\s+(день|неделю|месяц|год|полгода)/);
+    if (m4) { const d = new Date(b); const u = m4[1]; if (u === "день") d.setUTCDate(d.getUTCDate() + 1); else if (u === "неделю") d.setUTCDate(d.getUTCDate() + 7); else if (u === "месяц") d.setUTCMonth(d.getUTCMonth() + 1); else if (u === "полгода") d.setUTCMonth(d.getUTCMonth() + 6); else d.setUTCFullYear(d.getUTCFullYear() + 1); return iso(d); }
+    if (new RegExp("(за|через|в течение|в течении)\\s+" + ADJ + "пол(года|угода)").test(t)) { const d = new Date(b); d.setUTCMonth(d.getUTCMonth() + 6); return iso(d); }
     if (/(за|через|в течение|в течении)\s+полгода/.test(t)) { const d = new Date(b); d.setUTCMonth(d.getUTCMonth() + 6); return iso(d); }
-    const m3 = t.match(/(?:^|[^\p{L}])(за|через|в течение|в течении)\s+(?:(\d+|[а-я]+)\s+)?(дн|день|дня|недел|месяц|год|года|лет)/u);
+    const m3 = t.match(new RegExp("(?:^|[^а-я])(за|через|в течение|в течении)\\s+" + ADJ + "(?:(\\d+|[а-я]+)\\s+)?(дн|день|дня|недел|месяц|год|года|лет)"));
     if (m3) {
       const n = m3[2] ? (/^\d+$/.test(m3[2]) ? Number(m3[2]) : NUM_WORDS[m3[2]]) : 1;
       if (!n) return null;
@@ -174,7 +179,13 @@
     }
     // связь «через кого»
     for (const n of nodes) {
-      const via = n.attrs && n.attrs.through && byName[n.attrs.through.toLowerCase()];
+      // в колонке «Через» кабинет может хранить ID узла (S-…): показываем имя, а служебный номер наружу не выходит (замечание 29)
+      if (n.attrs && n.attrs.through && /^[A-Z]{1,4}-[\w-]+$/.test(n.attrs.through)) {
+        const byIdNode = nodes.find((x) => x.id === n.attrs.through);
+        n.attrs.throughId = n.attrs.through;
+        n.attrs.through = byIdNode ? byIdNode.name : "";
+      }
+      const via = n.attrs && n.attrs.through && (n.attrs.throughId ? (nodes.some((x) => x.id === n.attrs.throughId) ? n.attrs.throughId : null) : byName[n.attrs.through.toLowerCase()]);
       if (via) links.push({ id: `L-VIA-${n.id}`, from: via, to: n.id, type: "knows", status: n.status, facet: n.facet, source: "СФЕРА.Через" });
     }
 

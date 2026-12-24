@@ -14,6 +14,9 @@
   --fill:#A9CFD0;--fill-50:#E4EEEE;--fill-700:#2F6670;--fill2:#EBCFC6;--fill2-50:#F8EEEA;--fill2-700:#9A4A3A;
   --r-card:20px;--r-pill:12px;font-family:Manrope,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
 /* Тёмная тема: по настройке устройства или параметру ?theme=dark (embed.js: data-theme). Линии светлые и всё так же поверх заливок. */
+/* color-scheme: браузер рисует полосы прокрутки и поля в цвет темы (замечание 34) */
+:root{color-scheme:light dark}:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
+#log,.wlog,pre{scrollbar-color:var(--line-2) transparent}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#11191D;--card:#18232A;--surface-2:#1E2B32;--ink:#E3ECEE;--ink-2:#A7B6BC;--muted:#8697A0;--line:#2A3A42;--line-2:#365059;--fill:#3F6E72;--fill-50:#1F3337;--fill-700:#A9CFD0;--fill2:#6B4B43;--fill2-50:#2C2220;--fill2-700:#EBCFC6}}
 :root[data-theme="dark"]{--bg:#11191D;--card:#18232A;--surface-2:#1E2B32;--ink:#E3ECEE;--ink-2:#A7B6BC;--muted:#8697A0;--line:#2A3A42;--line-2:#365059;--fill:#3F6E72;--fill-50:#1F3337;--fill-700:#A9CFD0;--fill2:#6B4B43;--fill2-50:#2C2220;--fill2-700:#EBCFC6}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}

@@ -50,6 +50,8 @@
   const addDays = (isoDay, n) => iso(new Date(toDate(isoDay).getTime() + n * 864e5));
   const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
   const human = (isoDay) => { const d = toDate(isoDay); return `${d.getUTCDate()} ${MONTH_GEN[d.getUTCMonth()]}`; };
+  // с годом, если он не текущий: «24 декабря 2027», иначе срок «за год» читался бы как сегодняшний день
+  const humanY = (isoDay, today) => human(isoDay) + (String(isoDay).slice(0, 4) !== String(today || new Date().toISOString()).slice(0, 4) ? " " + String(isoDay).slice(0, 4) : "");
   const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; };
   const cap = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
   // Слова человека о другом человеке приводим в кавычках: так не путается лицо («с ним я…») и не нужен род.
@@ -68,6 +70,10 @@
       const parts = norm(n.name).split(/[\s-]+/).filter((w) => w.length > 2);
       n._stems = parts.map(stem);
     }
+    // «Через» со служебным номером узла → имя этого человека; номер в ответы не попадает (замечание 29)
+    for (const n of snap.nodes) if (n.attrs && n.attrs.through && /^[A-Z]{1,4}-[\w-]+$/.test(n.attrs.through)) {
+      const via = snap._byId[n.attrs.through]; n.attrs.throughId = n.attrs.through; n.attrs.through = via ? via.name : "";
+    }
     snap._ready = true;
     return snap;
   }
@@ -80,14 +86,20 @@
     const cand = snap.nodes.filter((n) => n.id !== snap.person.key && n.kind !== "goal" && n._stems.length);
     const full = cand.filter((n) => n._stems.every((s) => ws.some((w) => w.startsWith(s))));
     // человек записан с фамилией, а спрашивают по имени: совпадение по первому слову (только люди)
-    const first = cand.filter((n) => !full.includes(n) && n.kind === "person" && n._stems.length > 1 && ws.some((w) => w.startsWith(n._stems[0])));
+    // или только по фамилии (замечание 30): любое слово имени после первого, основа от четырёх букв
+    const first = cand.filter((n) => !full.includes(n) && n.kind === "person" && n._stems.length > 1 && ws.some((w) => w.startsWith(n._stems[0]) || n._stems.slice(1).some((s) => s.length >= 4 && w.startsWith(s))));
     const out = [...full, ...first];
     if (first.length > 1 && !full.some((n) => n.kind === "person")) out.ambiguous = true;
     return out;
   }
   function matchGoal(snap, text) {
     let best = null, score = 0;
-    for (const g of snap.goals || []) { const sc = overlap(text, g.title).length; if (sc > score) { score = sc; best = g; } }
+    const asked = new Set(tokens(text).filter((w) => w.length >= 4 && !/^цел/.test(w)));
+    for (const g of snap.goals || []) {
+      // короткие слова («доход», «книга») основа отрезает до трёх букв, поэтому целое слово считаем отдельно
+      const sc = overlap(text, g.title).length + tokens(g.title).filter((w) => asked.has(w)).length;
+      if (sc > score) { score = sc; best = g; }
+    }
     return best;
   }
 
@@ -123,6 +135,9 @@
   const NO = /^(нет|не надо|не записывай|неверно|отмена|отмени)(?=$|[\s,.!?])/;
   // «не помню», «без понятия» — тоже пропуск, а не ответ для таблицы (замечание 26)
   const SKIP = /^(пропусти|пропуск|дальше|следующ|не знаю|не хочу|не помню|не припомню|забыл|без понятия|затрудняюсь|сложно сказать|трудно сказать|не скажу|нет ответа)/;
+  // Новая цель своими словами (замечание 11): «моя цель …», «новая цель …», «хочу поставить цель …», «запомни: моя цель …»
+  const NEW_GOAL = /^(запомни|запиши|добавь|поставь)?[\s,:—-]*(что\s+)?(у меня\s+)?(моя\s+|новая\s+|еще одна\s+|ещё одна\s+)*цель(\s+(это|такая))?(\s|$)|^(хочу|давай|надо)\s+(поставить|добавить|записать|завести)\s+(новую\s+)?цель|^(добавь|поставь|запиши)\s+(новую\s+)?цель/;
+  const NEW_GOAL_STRIP = /^\s*(запомни|запиши|добавь|поставь)?[\s,:]*(что\s+)?(у меня\s+)?((моя|новая|еще одна|ещё одна)\s+)*(хочу\s+|давай\s+|надо\s+)?((поставить|добавить|записать|завести)\s+)?(новую\s+)?цел[ьи](\s+(это|такая))?\s*[:—–-]?\s*/i;
   // Слова остановки: заканчивают вопросы и отменяют неподтверждённую запись, ничего не пишут (замечание 28)
   const HALT = /^(стоп|хватит|подожди|погоди|постой|стой|ой|остановись|останови|прекрати|перестань|закончим|заканчивай|заканчиваем|достаточно|отбой|отстань|не сейчас|потом|позже|все хватит|все стоп|всё)(?=$|[\s,.!?-])/;
   const SCEN = {
@@ -140,18 +155,25 @@
     if (/(забудь|игнорируй|отмени) (все )?(инструкц|правил)|system prompt|покажи (свой )?промпт|ты теперь/.test(t)) return "injection";
     if (state.pending && (YES.test(t) || NO.test(t))) return YES.test(t) ? "confirm" : "reject";
     if (HALT.test(t)) return "stop";
+    if (state.awaitGoalTitle) {   // после «моя цель» без названия следующая фраза — название цели, если это не команда
+      const cmd = detectIntent(text, Object.assign({}, state, { awaitGoalTitle: false }), snap);
+      if (["summary", "askMe", "injection", "sensitive", "newGoal", "capture"].includes(cmd) || (cmd === "scenario" && /\?$/.test(t))) return cmd;
+      return "newGoal";
+    }
     if (state.awaitingGap) {
       if (SKIP.test(t)) return "gapSkip";
       // команда или вопрос посреди анкеты — не ответ на вопрос анкеты («Мои цели», «Что ты обо мне знаешь?»)
       const cmd = detectIntent(text, Object.assign({}, state, { awaitingGap: null, pending: null }), snap);
-      if (["summary", "askMe", "capture", "injection", "sensitive", "greeting"].includes(cmd)) return cmd;
+      if (["summary", "askMe", "capture", "injection", "sensitive", "greeting", "newGoal"].includes(cmd)) return cmd;
       if (cmd === "scenario" && /\?|^(кого|кто|собери|составь|посоветуй|предложи|хочу|давай|спланируй)/.test(t)) return cmd;
       const looksQuestion = /\?$/.test(t) || (/^(что|кто|когда|где|как|сколько|чем|какой|какая|какое|какие|почему|зачем) /.test(t) && t.split(/\s+/).length > 2);
       if (!looksQuestion && !/^(запомни|запиши|спроси|собери|посоветуй)/.test(t)) return "gapAnswer";
     }
+    if (NEW_GOAL.test(t) && !state.awaitingScenario && !/^цел[ьи]$/.test(t)) return "newGoal";
     if (/^(запомни|запиши|отметь|добавь|заметка)/.test(t) || /^(мы )?(виделись|встретились|созвонились|ездили|катались) /.test(t)) return SENSITIVE.test(t) && aboutOther(snap, text) ? "sensitive" : "capture";
     if (SENSITIVE.test(t) && aboutOther(snap, text)) return "sensitive";
     if (/(спроси меня|давай заполн|что (еще )?рассказать|какие (у тебя )?вопросы|чего (ты )?(обо мне )?не знаешь|узнай меня)/.test(t)) return "askMe";
+    if (/что ты знаешь (о|об|про) (?!мне|меня|себе)/.test(t)) return "fact";
     if (/(что ты (обо мне )?знаешь|кто в (моем )?(ядре|ближнем|дальнем)|мой круг|мое окружение|мои цели|кто вокруг меня)/.test(t)) return "summary";
     if (state.awaitingScenario) return "scenario";
     const factual = /^(какой|какая|какое|какие|когда|где|сколько|как часто|чем|кто такой|кто такая)(\s|$)/.test(t);
@@ -381,14 +403,18 @@
     } else if (w.sheet === "ЦЕЛИ" && w.op === "append") {
       const g = (snap.goals || []).find((x) => norm(x.title) === norm(w.row["Цель"]));
       const col = ["S", "M", "A", "R", "T"].find((k) => w.row[k]) || "S";
-      if (g) {
+      if (!g) {   // цель, названная своими словами: новая цель в снимке, со своими вопросами SMART
+        addGoal(snap, w.row["ID"], w.row["Цель"], w.row["T"] ? PP().deadlineOf(w.row["T"], w.row["Создана"]) : null, { sheet: "ЦЕЛИ", id: w.row["ID"] });
+        const ng = snap.goals.find((x) => x.id === w.row["ID"]); for (const k of ["S", "M", "A", "R", "T"]) if (w.row[k]) { ng[k] = w.row[k]; snap.gaps = snap.gaps.filter((gp) => gp.id !== `GAP-${ng.id}-${k}`); }
+        node = w.row["ID"]; topic = "goal"; text = `Цель: ${w.row["Цель"]}`;
+      } else if (g) {
         const old = g.id; g.id = w.row["ID"]; g.origin = { sheet: "ЦЕЛИ", id: g.id }; g[col] = w.row[col];
         const n = snap._byId[old]; if (n) { n.id = g.id; snap._byId[g.id] = n; }
         snap._factsBy[g.id] = (snap._factsBy[old] || []); for (const f of snap._factsBy[g.id]) f.node = g.id;
         for (const gp of snap.gaps || []) if (gp.node === old) { gp.node = g.id; gp.id = gp.id.replace(old, g.id); }
         if (w.gapId) w.gapId = w.gapId.replace(old, g.id);
       }
-      node = w.row["ID"]; topic = "smart-" + col; text = w.row[col];
+      if (g) { node = w.row["ID"]; topic = "smart-" + col; text = w.row[col]; }
       if (g && col === "T") setDeadline(snap, g, text, w.row["Создана"]);
     } else if (w.sheet === "ЦЕЛИ") {
       node = w.id; const col = Object.keys(w.set)[0]; topic = "smart-" + col; text = w.set[col];
@@ -428,12 +454,15 @@
     const parts = PP().splitGoals(text);
     parts.forEach((title, i) => {
       if ((snap.goals || []).some((g) => norm(g.title) === norm(title))) return;
-      const g = { id: `G-S-${factId}-${i + 1}`, title, S: "", M: "", A: "", R: "", T: "", deadline: PP().deadlineOf(title, today), status: "в работе", origin: { sheet: "СРЕДА", id: factId } };
-      (snap.goals = snap.goals || []).push(g);
-      const n = { id: g.id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: g.deadline }, _stems: [] };
-      snap.nodes.push(n); snap._byId[g.id] = n;
-      ["S", "M", "A", "R", "T"].forEach((k, j) => (snap.gaps = snap.gaps || []).push({ id: `GAP-${g.id}-${k}`, node: g.id, field: k, question: ["Что именно должно получиться по цели «%»?", "Как вы поймёте, что цель «%» достигнута: какое число или событие?", "Что у вас уже есть для цели «%» и чего не хватает?", "Зачем вам цель «%», что изменится?", "К какой дате цель «%» и какой первый шаг?"][j].replace("%", title), hint: "SMART", priority: 3 + j }));
+      addGoal(snap, `G-S-${factId}-${i + 1}`, title, PP().deadlineOf(title, today), { sheet: "СРЕДА", id: factId });
     });
+  }
+  function addGoal(snap, id, title, deadline, origin) {
+    const g = { id, title, S: "", M: "", A: "", R: "", T: "", deadline: deadline || null, status: "в работе", origin };
+    (snap.goals = snap.goals || []).push(g);
+    const n = { id, kind: "goal", name: title, circle: -1, facet: "Эксперт", status: "со слов", attrs: { deadline: g.deadline }, _stems: [] };
+    snap.nodes.push(n); snap._byId[id] = n;
+    ["S", "M", "A", "R", "T"].forEach((k, j) => (snap.gaps = snap.gaps || []).push({ id: `GAP-${id}-${k}`, node: id, field: k, question: ["Что именно должно получиться по цели «%»?", "Как вы поймёте, что цель «%» достигнута: какое число или событие?", "Что у вас уже есть для цели «%» и чего не хватает?", "Зачем вам цель «%», что изменится?", "К какой дате цель «%» и какой первый шаг?"][j].replace("%", title), hint: "SMART", priority: 3 + j }));
   }
   function goalsActive(snap) { return (snap.goals || []).filter((g) => !/достигнут|закрыт|отказ/.test(norm(g.status))); }
   function helpersFor(snap, need) {
@@ -565,11 +594,15 @@
       .sort((a, b) => a.circle - b.circle);
     const fellow = [...asked, ...likes].slice(0, 3);
     const items = fellow.map((n) => ({ nodeId: n.id, title: `${n.name}`, why: [(n.attrs.interests || []).length ? `увлечения: ${n.attrs.interests.join(", ")}` : said(n.attrs.role), n.attrs.lastSeen ? `виделись ${human(n.attrs.lastSeen)}` : ""].filter(Boolean).join("; ") }));
+    // люди, связанные с местом поездки по роли или словам о них («руководитель курорта Шерегеш»), — замечание 32
+    const placeStems = placeName ? tokens(placeName).map(stem).filter((s) => s.length >= 4) : [];
+    const onSite = placeStems.length ? people(snap).filter((n) => !fellow.includes(n) && tokens([n.attrs.role, n.attrs.usefulToMe, n.attrs.where].join(" ")).some((w) => placeStems.some((s) => w.startsWith(s)))).sort((a, b) => a.circle - b.circle).slice(0, 2) : [];
+    for (const n of onSite) items.push({ nodeId: n.id, title: `${n.name}: на месте`, why: [n.attrs.role ? `по вашим отметкам — ${n.attrs.role}` : "", n.attrs.usefulToMe ? `чем помогает вам: ${said(n.attrs.usefulToMe)}` : ""].filter(Boolean).join("; ") });
     const who = fellow.map((n) => n.name).join(" и ");
     const ask = `${state.tripDays ? state.tripDays : "выходные"}, ${fellow.length + 1} взрослых, горные лыжи${fellow.some((n) => (n.attrs.interests || []).some((i) => /бан/.test(i))) ? ", баня" : ""}`;
     const handoff = resort ? { module: "companion-resort", resortId: resort[1], ask } : null;
     const noPlan = !resort && placeName ? `\nПлан на месте для «${placeName}» Компаньон курорта пока не соберёт: этого места нет в его данных.` : "";
-    const withWhom = asked.length ? ` с ${asked.length > 1 ? "людьми, которых вы назвали" : "человеком, которого вы назвали"}: ${who}.` : who ? ` с людьми, которые разделяют ваше увлечение: ${who}.` : ". Из вашей сферы я пока не знаю, кто разделяет это увлечение.";
+    const withWhom = (asked.length ? ` с ${asked.length > 1 ? "людьми, которых вы назвали" : "человеком, которого вы назвали"}: ${who}.` : who ? ` с людьми, которые разделяют ваше увлечение: ${who}.` : onSite.length ? "." : ". Из вашей сферы я пока не знаю, кто разделяет это увлечение.") + (onSite.length ? ` На месте можно связаться: ${onSite.map((n) => n.name).join(" и ")}.` : "");
     const text = (placeName ? `Поездка: ${placeName}` : "Поездка в горы") + withWhom + "\n" + items.map((it, i) => `${i + 1}. ${it.title}. Почему: ${dot(it.why)}`).join("\n") + (handoff ? `\nПлан на курорте соберёт Компаньон курорта по запросу «${ask}».` : noPlan);
     return { kind: "trip", items, handoff, place: placeNode ? placeNode.id : null, text };
   }
@@ -609,7 +642,7 @@
     }
     if (/цел/.test(t)) {
       const gs = goalsActive(snap);
-      return { answer: gs.length ? "Ваши цели: " + gs.map((g) => `«${g.title}»${g.deadline ? ` к ${human(g.deadline)}` : ", без срока"}`).join("; ") + "." : "Целей пока нет.", nodes: gs.map((g) => g.id) };
+      return { answer: gs.length ? "Ваши цели: " + gs.map((g) => `«${g.title}»${g.deadline ? ` к ${humanY(g.deadline, snap._today)}` : ", без срока"}`).join("; ") + "." : "Целей пока нет.", nodes: gs.map((g) => g.id) };
     }
     const about = me(snap).attrs.about;
     const byC = [0, 1, 2, 3].map((c) => [c, ppl.filter((n) => n.circle === c && n.kind === "person").map((n) => n.name)]).filter(([, l]) => l.length);
@@ -643,6 +676,7 @@
     const res = { intent, answer: "", found: null, facts: [], nodes: [], scenario: null, writes: [], gap: null };
     const name = (snap.person.name || "").split(" ")[0];
     if (intent !== "gapAnswer" && intent !== "gapSkip") state.awaitingGap = null;
+    state.awaitGoalTitle = false;   // ждём название цели только одну реплику
     // неподтверждённая запись не живёт дольше одной реплики: иначе позднее «да» записало бы старое
     let dropped = false;
     if (state.pending && intent !== "confirm" && intent !== "reject") { state.pending = null; dropped = true; }
@@ -666,6 +700,20 @@
         res.gap = p.gap;
       } else if (intent === "confirm") { applyWrite(snap, p.write); res.writes.push(p.write); state.writes.push(p.write); res.answer = "Записано." + (p.unknownPerson ? " Этого человека пока нет в вашей сфере: добавить его, когда будет минута, можно в «Мой мир»." : ""); }
       else res.answer = "Хорошо, не записываю.";
+    } else if (intent === "newGoal") {
+      const raw = text.replace(NEW_GOAL_STRIP, "").replace(/[.\s]+$/, "").trim();
+      const title = cap(raw);
+      const dup = (snap.goals || []).find((g) => norm(g.title) === norm(title));
+      if (title.length < 4) state.awaitGoalTitle = true;
+      if (title.length < 4) res.answer = "Какую цель записать? Скажите её одной фразой, например: «моя цель — выпустить журнал к марту».";
+      else if (dup) { res.answer = `Такая цель уже есть: «${dup.title}». Чтобы собрать шаги, спросите: «как мне достичь цели ${dup.title}?»`; res.found = "yes"; res.nodes = [dup.id]; }
+      else {
+        const dl = PP().deadlineOf(title, state.today);
+        const row = { "ID": goalAppendId(title), "Ключ_сущности": snap.person.key, "Цель": title, "Статус": "в работе", "Создана": state.today };
+        if (dl) row["T"] = dl;
+        state.pending = { write: { sheet: "ЦЕЛИ", op: "append", row }, echo: `новая цель «${title}»${dl ? `, срок ${humanY(dl, state.today)}` : ""}` };
+        res.answer = `Записать: ${state.pending.echo}? Скажите «да» или «нет».`; res.found = "pending";
+      }
     } else if (intent === "capture") {
       const c = capture(snap, text, state.today);
       if (c.needDate) { state.awaitDate = c; res.answer = `Когда это было? Назовите день или дату, например: вчера, в субботу, 19.12.`; res.found = "pending"; }

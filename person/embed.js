@@ -24,7 +24,7 @@
   frame.title = "Компаньон человека";
   frame.allow = "microphone";
   frame.style.cssText = `width:100%;max-width:760px;height:${Number(opt.height) || 640}px;border:1px solid #DCE5E4;border-radius:20px;background:#F3F6F5`; // гамма my дизайн-системы WOWPHYGITAL
-  const paint = (theme) => { const dark = theme === "dark"; frame.style.borderColor = dark ? "#2A3A42" : "#DCE5E4"; frame.style.background = dark ? "#11191D" : "#F3F6F5"; };
+  const paint = (theme) => { const dark = theme === "dark"; frame.style.borderColor = dark ? "#2A3A42" : "#DCE5E4"; frame.style.background = dark ? "#11191D" : "#F3F6F5"; frame.style.colorScheme = dark ? "dark" : "light"; };
   if (opt.theme) paint(opt.theme);
   (opt.target ? document.querySelector(opt.target) : null)?.appendChild(frame) || me.parentNode.insertBefore(frame, me.nextSibling);
   let ready = false; const queue = [];
