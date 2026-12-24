@@ -1,10 +1,10 @@
 :root {
   --bg: #f4f6f8; --card: #fff; --ink: #14212b; --muted: #5d6b77; --line: #dde3e8;
-  --accent: #14324a; --accent2: #2f7d6d; --warn: #b4651a; --me: #e3eef7;
-  --r: 14px; font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --accent: #14324a; --accent2: #2f7d6d; --warn: #b4651a; --me: #e3eef7; --fill: #cbdcea;
+  --r: 14px; font-family: Manrope, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0f1418; --card: #182027; --ink: #e8eef2; --muted: #9aa8b3; --line: #2a343d; --accent: #8cc4e8; --accent2: #6fc3ae; --me: #1f3446; }
+  :root { --bg: #0f1418; --card: #182027; --ink: #e8eef2; --muted: #9aa8b3; --line: #2a343d; --accent: #8cc4e8; --accent2: #6fc3ae; --me: #1f3446; --fill: #2b4a60; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
@@ -41,20 +41,24 @@ main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: 
 .bar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--card); position: sticky; bottom: 0; }
 .bar form { flex: 1; display: flex; gap: 6px; }
 .bar input { flex: 1; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 0; }
-.mic { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
-.mic.rec { background: #2c7a4b; }
-.mic.rec.listening { background: #c0392b; animation: pulse 1.2s infinite; }
+/* Главные кнопки: светлые, приглушённая заливка сдвинута под линией (правило владельца 24.12; сплошной тёмной заливки нет) */
+.mic, .install, .row .listen, .scbar .scgo, .login-card button { border: 0; background: linear-gradient(var(--fill), var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink), 3px 2px 0 0 var(--fill); }
+.mic { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; cursor: pointer; flex: none; }
+.mic.rec { --fill: #c9dcce; color: #14212b; --card: #fff; --ink: #14212b; }
+.mic.rec.listening { --fill: #ebcfc6; animation: pulse 1.2s infinite; }
 .voice-line { text-align: center; font-size: 13px; color: var(--muted, #667); padding: 4px 12px 0; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(192,57,43,.5);} 70% { box-shadow: 0 0 0 14px rgba(192,57,43,0);} 100% { box-shadow: 0 0 0 0 rgba(192,57,43,0);} }
+@keyframes pulse { 0% { box-shadow: inset 0 0 0 1.5px var(--ink), 3px 2px 0 0 var(--fill), 0 0 0 0 rgba(192,57,43,.45);} 70% { box-shadow: inset 0 0 0 1.5px var(--ink), 3px 2px 0 0 var(--fill), 0 0 0 14px rgba(192,57,43,0);} 100% { box-shadow: inset 0 0 0 1.5px var(--ink), 3px 2px 0 0 var(--fill), 0 0 0 0 rgba(192,57,43,0);} }
 .send, .tts { border: 0; background: transparent; font-size: 20px; cursor: pointer; color: var(--accent); padding: 6px; }
 .tts:not(.on) { opacity: .35; }
+/* Пиктограммы: заливка рисуется первой, линии — поверх неё (дизайн-система WOWPHYGITAL) */
+.pic { display: block; } .pic .pf { fill: color-mix(in srgb, var(--accent2) 35%, var(--card)); } .pic .pl { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .row.animator span:nth-child(2)::before { content: "♪ "; color: var(--accent, #6b5bd6); }
 
 .login{position:fixed;inset:0;background:rgba(10,24,36,.92);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 .login[hidden]{display:none}
 .login-card{background:#fff;color:#14324a;border-radius:16px;padding:20px;width:100%;max-width:360px}
 .login-card input[type=text],.login-card input[type=email]{width:100%;box-sizing:border-box;margin:8px 0;padding:12px;border:1px solid #c8d3dc;border-radius:10px;font-size:16px}
-.login-card button{width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:#14324a;color:#fff;font-size:16px}
+.login-card button{width:100%;margin-top:8px;padding:12px;border-radius:10px;font-family:inherit;font-weight:600;font-size:16px;--fill:#cbdcea;--card:#fff;--ink:#14324a}
 .login-card .consent{display:flex;gap:8px;font-size:13px;margin:6px 0;align-items:flex-start}
 
 /* режим встраивания: без шапки приложения, компактнее */
@@ -62,16 +66,16 @@ main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: 
 .embed header.top .sub { display: none; }
 
 .top-actions { display: flex; align-items: center; gap: 8px; }
-.install { border: 0; border-radius: 16px; padding: 7px 12px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.install { border-radius: 16px; padding: 7px 12px; margin-right: 3px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 @media (max-width: 380px) { .install { font-size: 13px; padding: 6px 10px; } }
 .clear { border: 1px solid var(--line); border-radius: 16px; padding: 6px 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .divider { text-align: center; font-size: 12px; color: var(--muted); margin: 8px 0; }
 .embed .clear { display: none; }
 /* сценарии Аниматора: кнопка в плане и полоса плеера */
-.row .listen { border: 0; background: var(--accent, #6b5bd6); color: #fff; border-radius: 50%; width: 28px; height: 28px; font-size: 12px; cursor: pointer; flex: none; margin-left: 6px; }
+.row .listen { border-radius: 9px; width: 28px; height: 28px; font-size: 12px; cursor: pointer; flex: none; margin-left: 6px; }
 .scbar { margin: 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--card, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .scbar .sct { font-weight: 600; font-size: 14px; }
 .scbar .scl { font-size: 13px; color: var(--muted, #667); margin: 2px 0 6px; }
 .scbar .scb { display: flex; gap: 6px; flex-wrap: wrap; }
-.scbar button { border: 1px solid var(--accent, #6b5bd6); background: none; color: var(--accent, #6b5bd6); border-radius: 16px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; }
-.scbar .scgo { background: var(--accent, #6b5bd6); color: #fff; }
+.scbar button { border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 16px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.scbar .scgo { border: 0; background: linear-gradient(var(--fill), var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink), 3px 2px 0 0 var(--fill); }

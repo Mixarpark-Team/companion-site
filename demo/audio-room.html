@@ -1,18 +1,19 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Компаньон · аудиономер: программы и длина</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
 <style>
-:root{--bg:#f4f6f8;--card:#fff;--ink:#14212b;--muted:#5d6b77;--accent:#2f6f9f}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#182027;--ink:#e8eef2;--muted:#9aa8b3;--accent:#8cc4e8}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+:root{--bg:#f4f6f8;--card:#fff;--ink:#14212b;--muted:#5d6b77;--accent:#2f6f9f;--fill:#cbdcea}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1418;--card:#182027;--ink:#e8eef2;--muted:#9aa8b3;--accent:#8cc4e8;--fill:#2b4a60}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:20px 16px 40px} h1{font-size:21px;margin:0 0 6px} .lead{color:var(--muted);margin:0 0 18px}
 .ex{background:var(--card);border-radius:14px;padding:16px 18px;margin:0 0 14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .dir{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em} h2{font-size:19px;margin:4px 0 2px}
 .place{font-size:14px;color:var(--muted);margin-bottom:8px} .steps{font-size:14px;color:var(--muted);margin:6px 0}
 .lens{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap} .len{border:1px solid var(--accent);background:none;color:var(--accent);border-radius:16px;padding:5px 12px;font:inherit;font-size:14px;cursor:pointer}
-.len.on{background:var(--accent);color:#fff}
-.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .ctl button{border:0;border-radius:20px;padding:9px 16px;background:var(--accent);color:#fff;font:inherit;cursor:pointer}
-.ctl .sp,.ctl .nx,.ctl .pz{background:none;border:1px solid var(--accent);color:var(--accent)}
+.len.on{color:var(--ink);font-weight:600;border-color:transparent;background:linear-gradient(var(--fill),var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card);box-shadow:inset 0 0 0 1.5px var(--ink),3px 2px 0 0 var(--fill)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .ctl button{border-radius:20px;padding:9px 16px;font:inherit;cursor:pointer;border:0;color:var(--ink);font-weight:600;background:linear-gradient(var(--fill),var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card);box-shadow:inset 0 0 0 1.5px var(--ink),3px 2px 0 0 var(--fill)}
+.ctl .sp,.ctl .nx,.ctl .pz{background:none;border:1px solid var(--accent);color:var(--accent);box-shadow:none;font-weight:400}
 .st{font-size:14px;color:var(--muted);margin-top:6px;min-height:1.4em} .note{color:var(--muted);font-style:italic;font-size:14px} .ex p{margin:6px 0}
 </style></head><body><main>
 <h1>Аудиономер: четыре программы, выбор по длине</h1>

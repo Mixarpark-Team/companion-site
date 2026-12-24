@@ -66,7 +66,7 @@
   }
 
   // Все фразы, которые надо записать голосом: речь по кускам и слова отсчёта
-  const BREATH_WORDS = ["Вдох.", "Задержка.", "Выдох."];
+  const BREATH_WORDS = ["Вдох.", "Задержите дыхание.", "Выдох."]; // одно слово «Задержка» голос Gemini не озвучивает
   function phrases(text) {
     const out = [];
     for (const s of parse(text)) if (s.type === "speech") out.push(...split(s.text));
@@ -162,7 +162,7 @@
           for (let c = 0; c < s.cycles && !skipped(); c++) {
             if (!(await say(my, "Вдох."))) return;
             if (!(await sleep(my, Math.max(0.5, inh - 0.8), (left) => state("breath", { phase: "вдох", cycle: c + 1, cycles: s.cycles, left })))) return;
-            if (hold) { if (!(await say(my, "Задержка."))) return; if (!(await sleep(my, Math.max(0.5, hold - 0.8), (left) => state("breath", { phase: "задержка", cycle: c + 1, cycles: s.cycles, left })))) return; }
+            if (hold) { if (!(await say(my, "Задержите дыхание."))) return; if (!(await sleep(my, Math.max(0.5, hold - 0.8), (left) => state("breath", { phase: "задержка", cycle: c + 1, cycles: s.cycles, left })))) return; }
             if (!(await say(my, "Выдох."))) return;
             if (!(await sleep(my, Math.max(0.5, exh - 0.8), (left) => state("breath", { phase: "выдох", cycle: c + 1, cycles: s.cycles, left })))) return;
           }
