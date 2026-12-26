@@ -535,6 +535,7 @@ const CFG = window.VP_CONFIG || {};
     const j = await r.json();
     if (j.status !== "LIVE") return null;
     S.live = S.live || {}; S.live[S.resortId] = { at: Date.now(), data: j };
+    try { E.applyLive(snap(), j); } catch (e) { /* расписание остаётся из снимка */ }
     return j;
   }
   function liveLine(j) {
@@ -713,7 +714,7 @@ const CFG = window.VP_CONFIG || {};
     for (const [id, s] of Object.entries(window.SNAPSHOTS || {})) { const o = el("option", null, s.resort.name); o.value = id; sel.appendChild(o); }
     if (!snap()) S.resortId = Object.keys(window.SNAPSHOTS)[0];
     sel.value = S.resortId;
-    sel.onchange = async () => { S.resortId = sel.value; S.state = null; S.history = []; chat.innerHTML = ""; if (!restoreChat()) { greet(); if (S.token) await loadPlan(); } };
+    sel.onchange = async () => { S.resortId = sel.value; S.state = null; S.history = []; chat.innerHTML = ""; liveStatus().catch(() => {}); if (!restoreChat()) { greet(); if (S.token) await loadPlan(); } };
     for (const c of CHIPS) { const b = el("button", null, c); b.type = "button"; b.onclick = () => ask(c); $("#chips").appendChild(b); }
     $("#form").onsubmit = (e) => { e.preventDefault(); const q = input.value.trim(); if (q) ask(q); };
     micBtn.onclick = onMic;
@@ -724,6 +725,7 @@ const CFG = window.VP_CONFIG || {};
     if (!restoreChat()) greet();
     emit("ready", { resortId: S.resortId, resorts: Object.keys(window.SNAPSHOTS || {}) });
     probeServer();
+    liveStatus().catch(() => {}); // расписание склона с сайта курорта ложится поверх снимка до первого вопроса
     startDemoGuest();
     refreshSnapshots();
     if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});

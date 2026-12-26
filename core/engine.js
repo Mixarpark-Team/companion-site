@@ -463,9 +463,42 @@
     return true;
   }
 
-  function openOn(a, d) { return (a.hoursByDay && a.hoursByDay[dayKey(d)] || [a.open])[0]; }
+  // Часы на дату: сначала точная дата (живой статус с сайта курорта), потом день недели, потом общие часы.
+  // Пустой массив на дату значит «закрыто».
+  function hoursOn(a, d) {
+    const iso = isoOf(d);
+    if (a.hoursByDate && iso in a.hoursByDate) return a.hoursByDate[iso];
+    if (a.hoursByDay) return a.hoursByDay[dayKey(d)] || null;
+    return a.open ? [a.open, a.close] : null;
+  }
+  // Живой статус курорта (n8n «Склон сегодня»): расписание склона с сайта курорта ложится поверх снимка.
+  // Точные даты идут в hoursByDate, последняя неделя таблицы становится обычным расписанием по дням недели.
+  function applyLive(snap, live) {
+    if (!snap || !live || live.status !== "LIVE" || !(live.week || []).length) return false;
+    const a = (snap.activities || []).find((x) => /-SKI-001$/.test(x.id)) || (snap.activities || []).find((x) => /горнолыжн/i.test(x.name || ""));
+    if (!a) return false;
+    const toIso = (dmy) => dmy.split(".").reverse().join("-");
+    const rows = live.week.map((w) => ({ iso: toIso(w.date), h: /^\d/.test(w.hours) ? w.hours.split(/[–-]/).map((x) => x.trim().padStart(5, "0")) : [] }))
+      .sort((x, y) => x.iso.localeCompare(y.iso));
+    a.hoursByDate = Object.assign({}, a.hoursByDate);
+    for (const r of rows) a.hoursByDate[r.iso] = r.h;
+    const last = rows[rows.length - 1].iso, from = isoOf(addDays(parseDate(last), -6));
+    const week = rows.filter((r) => r.iso >= from);
+    if (week.length >= 5) {
+      const byDay = {};
+      for (const r of week) if (r.h.length) byDay[dayKey(parseDate(r.iso))] = r.h;
+      a.hoursByDay = byDay; a.days = DAYS.filter((k) => byDay[k]);
+    }
+    const ch = live.checkedAt ? new Date(live.checkedAt) : null;
+    a.hoursSource = "с сайта курорта" + (ch ? " на " + String(ch.getUTCDate()).padStart(2, "0") + "." + String(ch.getUTCMonth() + 1).padStart(2, "0") : "");
+    if (live.slopes) a.liveSlopes = live.slopes;
+    return true;
+  }
+
+  function openOn(a, d) { const h = hoursOn(a, d); return (h && h[0]) || a.open; }
   function availableOn(snap, a, d) {
     if (!a.seasons.includes(seasonOf(snap, d))) return false;
+    if (a.hoursByDate && isoOf(d) in a.hoursByDate) return a.hoursByDate[isoOf(d)].length > 0;
     if (a.days && !a.days.includes(dayKey(d))) return false;
     return true;
   }
@@ -505,7 +538,8 @@
       }
       const add = (a, start, dur, extra = {}) => {
         if (!a) return start;
-        const hh = (a.hoursByDay && a.hoursByDay[dayKey(d)]) || [a.open, a.close];
+        const hh = hoursOn(a, d) || [a.open, a.close];
+        if (hh.length === 0) return start;
         const open = toMin(hh[0]), close = toMin(hh[1]);
         let st = Math.max(start, open != null ? open : start);
         let du = dur || a.durationMin || 90;
@@ -734,7 +768,7 @@
         const dinner = d.items.find((i) => i.meal === "ужин") || d.items.find((i) => i.activityId === sc.place);
         const at = dinner ? dinner.time : "19:30";
         const placeAct = (snap.activities || []).find((a) => a.id === sc.place);
-        const placeOpen = placeAct && (!placeAct.hoursByDay || placeAct.hoursByDay[dayKey(parseDate(d.date))]);
+        const placeOpen = placeAct && (!(placeAct.hoursByDay || placeAct.hoursByDate) || (hoursOn(placeAct, parseDate(d.date)) || []).length > 0);
         if (dinner && placeAct && placeOpen && dinner.activityId !== sc.place) { dinner.activityId = placeAct.id; dinner.name = placeAct.name; dinner.cost = null; dinner.confidence = "unknown"; }
         if (dinner) { dinner.name += " + " + sc.title; dinner.animatorId = sc.id; dinner.end = toHHMM(toMin(at) + sc.durationMin); }
         else d.items.push({ time: at, end: toHHMM(toMin(at) + sc.durationMin), name: sc.title, kind: "animator", animatorId: sc.id, cost: sc.price, confidence: sc.price == null ? "unknown" : "site" });
@@ -1004,7 +1038,11 @@
         if (g && g.key === key) g.days.push(d); else groups.push({ key, days: [d] });
       }
       const txt = groups.map((g) => `${g.days.length > 2 ? DAY_SHORT[g.days[0]] + "–" + DAY_SHORT[g.days[g.days.length - 1]] : g.days.map((x) => DAY_SHORT[x]).join(", ")} ${g.key}`).join("; ");
-      return { answer: `${a.name}: ${txt}.${a.hoursWeek ? ` Это часы на неделю ${a.hoursWeek}, на ваши даты лучше уточнить.` : ""}${a.weatherDependent ? " В сильный мороз или ветер может не работать." : ""}`, facts: [], activityId: a.id };
+      const todayD = opts && opts.today ? parseDate(opts.today) : null;
+      const th = todayD && a.hoursByDate && isoOf(todayD) in a.hoursByDate ? a.hoursByDate[isoOf(todayD)] : null;
+      const lead = th ? (th.length ? `сегодня ${th.join("–")}; по дням ` : "сегодня закрыто; по дням ") : "";
+      const src = a.hoursSource ? ` Расписание ${a.hoursSource}.` : a.hoursWeek ? ` Это часы на неделю ${a.hoursWeek}, на ваши даты лучше уточнить.` : "";
+      return { answer: `${a.name}: ${lead}${txt}.${src}${a.weatherDependent ? " В сильный мороз или ветер может не работать." : ""}`, facts: [], activityId: a.id };
     }
     if (/во сколько|до скольки|со скольки|часы работы|когда работает|работает ли|открыт/.test(q) && a.open) {
       return { answer: `${a.name}: с ${a.open} до ${a.close === "23:59" ? "полуночи" : a.close}${a.days ? ", по дням " + daysLabel(a.days) : ""}.${a.weatherDependent ? " В сильный мороз или ветер может не работать." : ""}`, facts: [], activityId: a.id };
@@ -1164,5 +1202,5 @@
       .replace(/(\d)\s?₽/g, "$1 рублей").replace(/—/g, ",").replace(/\s{2,}/g, " ").trim();
   }
 
-  return { ROOM_PROGRAMS, animatorProgress, explainPlan, describeScenario, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
+  return { ROOM_PROGRAMS, applyLive, hoursOn, animatorProgress, explainPlan, describeScenario, tokens, searchFacts, composeFactAnswer, parseProfile, parseTweak, detectIntent, priceFor, buildPlan, describePlan, respond, toSpeech, seasonOf, isHoliday, rub, prepare };
 });
