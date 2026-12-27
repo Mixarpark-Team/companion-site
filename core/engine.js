@@ -1111,6 +1111,9 @@
         if (tw.animator) state.animator = [...new Set([...(state.animator || []), tw.animator])];
       } else {
         state.profile = parseProfile(text, state.profile, opts.today, state.lastAsk);
+        // «хотим квест», «аудиоспектакль за ужином» в просьбе о плане: сценарий Аниматора сразу в план
+        const tw0 = parseTweak(text);
+        if (tw0.animator) state.animator = [...new Set([...(state.animator || []), tw0.animator])];
       }
       const p = state.profile;
       const missing = [];

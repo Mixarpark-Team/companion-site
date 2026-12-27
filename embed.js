@@ -1,6 +1,6 @@
 /* Компаньон курорта · встраивание на любой сайт (Mixarpark).
  * <script src="https://companion.mixarpark.com/embed.js" data-resort="zolotaya-dolina" data-lock="1" data-height="640"></script>
- * Создаёт iframe рядом со скриптом. События Компаньона приходят на window как CustomEvent «companion:ready», «companion:answer», «companion:plan».
+ * Создаёт iframe рядом со скриптом. События Компаньона приходят на window как CustomEvent «companion:ready», «companion:answer», «companion:plan», «companion:scenario», «companion:achievement».
  * Управление: window.MixarparkCompanion.ask("Как доехать?"), window.MixarparkCompanion.setResort("ergaki").
  */
 (function () {
