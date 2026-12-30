@@ -17,6 +17,14 @@ select{font:inherit;padding:6px 8px;border-radius:10px;margin:8px 0;max-width:10
 <h1>Тестовый режим</h1>
 <p class="lead">Любой сценарий Аниматора без плана поездки: для вас и тестировщиков. Голос заранее записан, поэтому старт быстрый. Паузы, отсчёт дыхания и переходы между точками идут как у гостя. Музыки пока нет: на её месте таймер и мягкий сигнал.</p>
 
+<article class="ex" id="offline">
+  <div class="dir">Перед показом</div>
+  <h2>Голос без сети</h2>
+  <div class="place" id="offInfo">Записанные фразы сценариев лежат на сайте файлами. Нажмите один раз на Wi-Fi, и сценарии будут звучать голосом Компаньона даже без связи. Фразы, которые ещё не записаны, звучат голосом телефона.</div>
+  <div class="ctl"><button type="button" id="offGo">Скачать голос</button></div>
+  <div class="st" id="offSt"></div>
+</article>
+
 <article class="ex" id="guests">
   <div class="dir">Демо-гости · состав от 14.12</div>
   <h2>Начать разговор от лица гостя</h2>
@@ -63,6 +71,18 @@ select{font:inherit;padding:6px 8px;border-radius:10px;margin:8px 0;max-width:10
 <script src="scenario-ui.js"></script>
 <script>
 const S = VP_SCENARIOS, UI = VP_SCENARIO_UI;
+// голос без сети: файлы кладёт в кеш service worker сайта
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("../sw.js", { scope: "../" }).catch(() => {});
+Promise.all([UI.tts.index(), fetch("phrases.json").then((r) => r.json()).catch(() => ({}))]).then(([m, pl]) => { const n = Object.keys(m || {}).length, all = (pl.phrases || []).length; document.getElementById("offSt").textContent = n ? `Записано фраз: ${n}${all ? " из " + all : ""}` : "Записанных фраз пока нет"; });
+document.getElementById("offGo").onclick = async () => {
+  const st = document.getElementById("offSt");
+  if (navigator.serviceWorker) {
+    await navigator.serviceWorker.ready.catch(() => {});
+    if (!navigator.serviceWorker.controller) await new Promise((r) => { navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }); setTimeout(r, 3000); });
+  }
+  const n = await UI.tts.prefetch((i, all) => { st.textContent = `Скачиваю голос: ${i} из ${all}`; });
+  st.textContent = n ? `Готово: ${n} фраз сохранены на телефоне` : "Записанных фраз пока нет";
+};
 // аудиономер
 const sel = document.getElementById("roomSel");
 for (const p of S.room) for (const v of p.variants) sel.add(new Option(`${p.title}, ≈${v.minutes} мин`, p.id + ":" + v.tier));

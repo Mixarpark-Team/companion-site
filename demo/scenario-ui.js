@@ -1,11 +1,12 @@
 // Общая обвязка плеера сценариев для демо-страниц: голос из n8n (заранее записанный кэш), кнопки и строка состояния.
 (function () {
   const CFG = window.VP_CONFIG || {};
-  function tts(text) {
+  function remote(text) {
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 25000);
     return fetch(CFG.wikiUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ mode: "speak", resortId: "zolotaya-dolina", text }), signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.audioBase64 ? j : null)).catch(() => null).finally(() => clearTimeout(tm));
   }
+  const tts = VP_PLAYER.localVoice("../", remote);
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   let owner = null; // карточка, которая сейчас играет
   const player = VP_PLAYER.create({
@@ -25,7 +26,7 @@
     },
   });
   window.VP_SCENARIO_UI = {
-    player,
+    player, tts,
     bind(card, getText, opts = {}) {
       card.querySelector(".play").onclick = () => { player.unlock(); if (owner && owner !== card) player.stop(); owner = card; player.play(getText(), opts); };
       const pz = card.querySelector(".pz"), nx = card.querySelector(".nx"), sp = card.querySelector(".sp");

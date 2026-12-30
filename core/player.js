@@ -85,6 +85,22 @@
     return Math.round(sec);
   }
 
+  // ---------- голос заранее: статичные файлы на сайте ----------
+  // voice/index.json: { "текст фразы": "имя файла без .mp3" }. Фраза из списка звучит из файла (работает без сети,
+  // файл кеширует service worker), остальное идёт в fallback (голос Gemini через n8n).
+  const srcOf = (j) => j.url || `data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`;
+  function localVoice(base, fallback) {
+    let idx = null;
+    const load = () => idx || (idx = (typeof fetch === "function" ? fetch(base + "voice/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})) : Promise.resolve({})));
+    const tts = async (text) => { const m = await load(); const h = m && m[text]; return h ? { url: base + "voice/" + h + ".mp3", audioMime: "audio/mpeg" } : fallback ? fallback(text) : null; };
+    tts.index = load;
+    // скачать весь голос заранее (кнопка в тестовом режиме): service worker кладёт файлы в кеш
+    tts.prefetch = async (onProgress) => { const m = await load(); const files = [...new Set(Object.values(m || {}))]; let n = 0;
+      for (const h of files) { try { await fetch(base + "voice/" + h + ".mp3"); } catch (e) {} n++; if (onProgress) onProgress(n, files.length); }
+      return files.length; };
+    return tts;
+  }
+
   // ---------- проигрывание в браузере ----------
   // deps: { tts(text) → Promise<{audioBase64, audioMime}|null>, onState(state, info) }
   function create(deps) {
@@ -131,7 +147,7 @@
       if (!j || !audio || run.skip !== sk) return res(true); // голос не ответил или шаг пропущен: идём дальше
       run.endSay = () => res(true);
       audio.onended = () => res(true); audio.onerror = () => res(true);
-      audio.src = `data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`;
+      audio.src = srcOf(j);
       audio.play().catch(() => res(true));
     });
 
@@ -189,5 +205,5 @@
     return { play, stop, pause, resume, next, unlock, get state() { return run.state; } };
   }
 
-  return { parse, split, phrases, duration, create, BREATH_WORDS };
+  return { parse, split, phrases, duration, create, localVoice, srcOf, BREATH_WORDS };
 });

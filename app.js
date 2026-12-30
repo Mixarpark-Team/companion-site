@@ -141,7 +141,7 @@ const CFG = window.VP_CONFIG || {};
   let scPlayer = null; // создаётся при первом сценарии: ему нужен общий с голосом элемент звука (iPhone)
   const SC_OPTS = {
     get audio() { return player; },
-    tts: (t) => geminiVoice(t),
+    tts: window.VP_PLAYER ? VP_PLAYER.localVoice("./", (t) => geminiVoice(t)) : (t) => geminiVoice(t),
     onState(st, info) {
       if (!scBar) return;
       const line = scBar.querySelector(".scl"), pz = scBar.querySelector(".scpz"), go = scBar.querySelector(".scgo");
@@ -279,7 +279,7 @@ const CFG = window.VP_CONFIG || {};
       playDone = res;
       const end = () => { if (playDone === res) playDone = null; res(); };
       player.onended = end; player.onerror = end;
-      player.src = `data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`;
+      player.src = j.url || `data:${j.audioMime || "audio/wav"};base64,${j.audioBase64}`;
       player.play().catch(end);
     });
   }
