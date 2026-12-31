@@ -92,7 +92,15 @@
   function localVoice(base, fallback) {
     let idx = null;
     const load = () => idx || (idx = (typeof fetch === "function" ? fetch(base + "voice/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})) : Promise.resolve({})));
-    const tts = async (text) => { const m = await load(); const h = m && m[text]; return h ? { url: base + "voice/" + h + ".mp3", audioMime: "audio/mpeg" } : fallback ? fallback(text) : null; };
+    let downUntil = 0; // голос Gemini не ответил: 10 минут не ждём его и сразу говорим голосом телефона
+    const tts = async (text) => {
+      const m = await load(); const h = m && m[text];
+      if (h) return { url: base + "voice/" + h + ".mp3", audioMime: "audio/mpeg" };
+      if (!fallback || Date.now() < downUntil) return null;
+      const j = await fallback(text);
+      if (!j) downUntil = Date.now() + 10 * 60 * 1000;
+      return j;
+    };
     tts.index = load;
     // скачать весь голос заранее (кнопка в тестовом режиме): service worker кладёт файлы в кеш
     tts.prefetch = async (onProgress) => { const m = await load(); const files = [...new Set(Object.values(m || {}))]; let n = 0;
@@ -107,7 +115,16 @@
     const audio = deps.audio || (typeof Audio !== "undefined" ? new Audio() : null);
     const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
     // iPhone пускает звук только в элемент, который уже играл по нажатию: вызывать прямо в обработчике нажатия
-    function unlock() { try { if (audio && !audio.src) { audio.src = SILENT; audio.play().catch(() => {}); } } catch (e) {} }
+    // голос телефона: запасной голос для фраз, которых нет в записи и которые не озвучил Gemini
+    const synth = deps.speech !== undefined ? deps.speech : (typeof window !== "undefined" && window.speechSynthesis) || null;
+    const Utter = deps.Utterance || (typeof window !== "undefined" && window.SpeechSynthesisUtterance) || null;
+    let ruVoice = null;
+    const pickVoice = () => { try { if (!ruVoice && synth && synth.getVoices) ruVoice = synth.getVoices().find((v) => /^ru/i.test(v.lang)) || null; } catch (e) {} return ruVoice; };
+    function unlock() {
+      try { if (audio && !audio.src) { audio.src = SILENT; audio.play().catch(() => {}); } } catch (e) {}
+      // iPhone разрешает голос телефона только после первой фразы, сказанной прямо по нажатию
+      try { if (synth && Utter && !run.synthUnlocked) { run.synthUnlocked = true; const u = new Utter(" "); u.volume = 0; synth.speak(u); } } catch (e) {}
+    }
     let ctx = null;
     const run = { id: 0, paused: false, steps: [], i: 0, resume: null, cache: new Map(), state: "idle", skip: 0 };
     const state = (s, info) => { run.state = s; deps.onState && deps.onState(s, info || {}); };
@@ -144,7 +161,20 @@
       const j = await clip(text);
       if (my !== run.id) return res(false);
       await waitWhilePaused(my);
-      if (!j || !audio || run.skip !== sk) return res(true); // голос не ответил или шаг пропущен: идём дальше
+      if (run.skip !== sk) return res(true); // шаг пропущен
+      if (!j || !audio) {
+        // нет записи и нет голоса Gemini: говорим голосом телефона, а без него показываем фразу и выдерживаем её время
+        const ms = Math.min(30000, 1500 + String(text).length * 70);
+        let done = false; const fin = () => { if (done) return; done = true; clearTimeout(t); run.endSay = null; res(true); };
+        const t = setTimeout(fin, synth && Utter ? ms + 6000 : ms);
+        run.endSay = () => { try { synth && synth.cancel(); } catch (e) {} fin(); };
+        state("speaking", { text, phone: !!(synth && Utter) });
+        if (synth && Utter) {
+          try { const u = new Utter(text); u.lang = "ru-RU"; const v = pickVoice(); if (v) u.voice = v; u.rate = 1; u.onend = fin; u.onerror = fin; synth.cancel(); synth.speak(u); } catch (e) { fin(); }
+        }
+        return;
+      }
+      state("speaking", { text, phone: false });
       run.endSay = () => res(true);
       audio.onended = () => res(true); audio.onerror = () => res(true);
       audio.src = srcOf(j);
@@ -190,10 +220,10 @@
       }
       if (my === run.id) state("done");
     }
-    function halt() { run.id++; run.paused = false; if (audio) { audio.onended = null; audio.pause(); } if (run.endSay) { const f = run.endSay; run.endSay = null; f(); } if (run.resume) run.resume(); }
+    function halt() { run.id++; run.paused = false; try { synth && synth.cancel(); } catch (e) {} if (audio) { audio.onended = null; audio.pause(); } if (run.endSay) { const f = run.endSay; run.endSay = null; f(); } if (run.resume) run.resume(); }
     function stop() { halt(); state("idle"); }
-    function pause() { if (run.state === "idle" || run.state === "done") return; run.paused = true; if (audio) audio.pause(); state("paused"); }
-    function resume() { if (!run.paused) return; run.paused = false; if (audio && audio.src && !audio.ended && audio.currentTime > 0) audio.play().catch(() => {}); if (run.resume) run.resume(); state("playing"); }
+    function pause() { if (run.state === "idle" || run.state === "done") return; run.paused = true; if (audio) audio.pause(); try { synth && synth.speaking && synth.pause(); } catch (e) {} state("paused"); }
+    function resume() { if (!run.paused) return; run.paused = false; if (audio && audio.src && !audio.ended && audio.currentTime > 0) audio.play().catch(() => {}); try { synth && synth.paused && synth.resume(); } catch (e) {} if (run.resume) run.resume(); state("playing"); }
     // «дальше»: прервать текущий шаг (фразу, паузу, музыку, отсчёт) и перейти к следующему
     function next() {
       if (run.state === "idle" || run.state === "done") return;

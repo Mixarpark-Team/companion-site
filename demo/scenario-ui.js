@@ -22,7 +22,7 @@
       else if (st === "waiting") line.textContent = (info.music ? "Музыка (будет добавлена): " : "Пауза: ") + mmss(info.left);
       else if (st === "breath") line.textContent = `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}`;
       else if (st === "point") { line.textContent = "Точка пройдена. Нажмите «Я на точке», когда дойдёте до следующей"; show(false); }
-      else line.textContent = "Звучит";
+      else line.textContent = st === "speaking" && info.phone ? "Звучит голосом телефона: запись этой фразы ещё не готова" : "Звучит";
     },
   });
   window.VP_SCENARIO_UI = {
