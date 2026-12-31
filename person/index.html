@@ -36,20 +36,43 @@ main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px;scrollbar-width:none;-ms-overflow-style:none}.chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;font:inherit;font-size:13px;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink);cursor:pointer}
 form{display:flex;gap:8px;padding:10px 16px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}
-input{flex:1;font:inherit;min-height:46px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink)}
-input:focus-visible,button:focus-visible{outline:3px solid var(--fill);outline-offset:2px}
+input{flex:1;min-width:0;font:inherit;min-height:46px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink)}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--fill);outline-offset:2px}
 /* Кнопка-пиктограмма: светлая; линия рамки — верхний слой ::after; в выбранном состоянии под ней заливка цвета сайта со сдвигом (::before). */
 button.ic{position:relative;isolation:isolate;width:46px;height:46px;flex:none;border:0;border-radius:var(--r-pill);background:var(--card);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
 button.ic::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1.5px var(--ink);pointer-events:none}
 button.ic::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--fill);transform:translate(3px,2px);z-index:-1;opacity:0}
 button.ic.on::before{opacity:1}
 button.ic.on{background:transparent}
+button.ic[hidden]{display:none}
 /* SVG-пиктограммы: сначала заливка, поверх линия */
 .pic{width:24px;height:24px;overflow:visible}
 .pic .fill{fill:var(--fill);stroke:none}
 .pic .fill.f2{fill:var(--fill2)}
 .pic .line{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 button.ic.on .pic .fill{fill:var(--card)}
+/* Блокнот: панель над строкой ввода. Выбранное — светлая кнопка с заливкой под подписью и линией сверху (правило 10 дизайн-системы). */
+.nb{border-top:1px solid var(--line);background:var(--card);padding:12px 16px;display:grid;gap:10px;max-height:56vh;overflow-y:auto}
+.nb[hidden]{display:none}
+.nb .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nb textarea,.nb input,.nb select{width:100%;font:inherit;font-size:15px;min-height:44px;padding:10px 12px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink)}
+.nb textarea{min-height:84px;resize:vertical}
+/* кнопки отправки видны всегда, даже когда форма длиннее экрана телефона */
+.nb label{min-width:0}.nb label select{width:100%;flex:none}
+.nb .send{position:sticky;bottom:-12px;margin:0 -16px -12px;padding:8px 16px 12px;background:var(--card);border-top:1px solid var(--line)}
+.nb select{width:auto;flex:1 1 140px}
+.nb label{font-size:12px;color:var(--ink-2);display:grid;gap:4px;flex:1 1 140px}
+.btn{font:inherit;font-size:13px;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn.on,.btn.main{border:0;background:linear-gradient(var(--fill),var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card);box-shadow:inset 0 0 0 1.5px var(--ink),3px 2px 0 0 var(--fill)}
+.btn .pic{width:20px;height:20px}
+.files{font-size:13px;color:var(--ink-2);display:grid;gap:4px}.files div{display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 4px 4px 10px}
+.files .btn{min-height:32px;padding:0 10px}
+.hint{font-size:12px;color:var(--ink-2)}
+.task .st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:var(--r-pill);background:var(--fill-50);color:var(--fill-700);margin-left:auto;white-space:nowrap}
+.task .st.bad{background:var(--fill2-50);color:var(--fill2-700)}
+.task .body{white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere}.task .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.task a{color:var(--fill-700);font-weight:600;font-size:14px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px;min-height:32px;display:inline-flex;align-items:center}
+.m{overflow-wrap:anywhere}
 details{font-size:12px;color:var(--ink-2);padding:0 16px 8px}
 pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-pill);padding:8px;max-height:180px;overflow:auto}
 </style>
@@ -59,13 +82,17 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
 <main id="log"></main>
 <div class="chips" id="chips"></div>
 <details><summary id="wsum">Что ушло бы в вашу таблицу (журнал записей)</summary><pre id="writes">пока ничего</pre></details>
-<form id="f"><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить" aria-label="Говорить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="9" y="3" width="6" height="11" rx="3"/><g class="line"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></g></svg></button><button class="ic" type="submit" title="Отправить" aria-label="Отправить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill f2" transform="translate(-1.4 1.4)" d="M4 12 20 4l-5 16-4-7z"/><path class="line" d="M4 12 20 4l-5 16-4-7zM11 13l9-9"/></svg></button></form>
+<section class="nb" id="nb" aria-label="Блокнот" hidden></section>
+<form id="f"><button class="ic" id="nbBtn" type="button" title="Блокнот" aria-label="Блокнот" aria-expanded="false" hidden><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" transform="translate(1.4 1.2)" x="5.5" y="3.5" width="13" height="17" rx="2"/><path class="line" d="M7.5 3.5h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM3.5 8h4M3.5 12h4M3.5 16h4M10.5 9h5M10.5 13h5"/></svg></button><input id="q" autocomplete="off" placeholder="Спросите или скажите «запомни: …»"><button class="ic" id="mic" type="button" title="Говорить" aria-label="Говорить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="9" y="3" width="6" height="11" rx="3"/><g class="line"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></g></svg></button><button class="ic" type="submit" title="Отправить" aria-label="Отправить"><svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path class="fill f2" transform="translate(-1.4 1.4)" d="M4 12 20 4l-5 16-4-7z"/><path class="line" d="M4 12 20 4l-5 16-4-7zM11 13l9-9"/></svg></button></form>
 <script src="person-engine.js"></script>
 <script src="person-publish.js"></script>
+<script src="task-contract.js"></script>
+<script src="person-tasks.js"></script>
 <script src="demo-snapshot.js"></script>
+<script src="demo-receiver.js"></script>
 <script>
 (function () {
-  const E = window.PersonEngine, PUB = window.PersonPublish;
+  const E = window.PersonEngine, PUB = window.PersonPublish, T = window.PersonTasks, TC = window.TaskContract;
   const qs = new URLSearchParams(location.search);
   const hostMode = qs.get("host") === "1";              // встроен на чужую страницу: данные даёт сайт-хозяин
   const hostOrigin = qs.get("origin") || "*";           // embed.js передаёт адрес сайта-хозяина
@@ -112,6 +139,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     if (!text.trim()) return;
     if (!snap) { add("bot", "Жду данные от сайта. Пока их нет, отвечать не по чему."); return; }
     add("me", text);
+    if (askTasks(text, voice)) return;
     const r = E.respond(snap, state, text, { today, session: hostMode ? "host" : "demo" }); state = r.state; const res = r.result;
     lastQ = null;
     if (hostMode && res.writes.length && /^Записано\./.test(res.answer)) {
@@ -129,9 +157,190 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   }
   function chips(res) {
     const c = document.getElementById("chips"); c.innerHTML = "";
-    const list = state && state.pending ? ["да", "нет"] : state && state.awaitingGap ? ["пропусти"] : state && state.awaitingScenario ? ["люди", "цель", "отдых"] : snap ? E.suggestions(snap) : [];
+    const list = T.chips(tasks) || (state && state.pending ? ["да", "нет"] : state && state.awaitingGap ? ["пропусти"] : state && state.awaitingScenario ? ["люди", "цель", "отдых"] : snap ? E.suggestions(snap) : []);
     for (const t of list) { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.onclick = () => ask(t, false); c.appendChild(b); }
   }
+  // ---------- блокнот и задачи (person-tasks.js, контракт companion-task/1) ----------
+  let tasks = T.fresh(null), blobs = {}, staged = [], demoRx = null;       // blobs: файлы отправленных задач на случай повтора; staged: выбранные в блокноте
+  const nb = document.getElementById("nb"), nbBtn = document.getElementById("nbBtn"), cards = {}, waits = {};
+  const NO_ANSWER = 90000;                                                   // через сколько честно сказать, что сайт молчит
+  const mk = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+  const btn = (text, fn, cls) => { const b = mk("button", "btn" + (cls ? " " + cls : ""), text); b.type = "button"; b.onclick = fn; return b; };
+  const pic = (inner) => `<svg class="pic" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+  const TPICS = {
+    "note.create": pic('<rect class="fill" x="5.5" y="3.5" width="13" height="17" rx="2"/><path class="line" d="M7.5 3.5h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM10 8.5h5M10 12.5h5"/>'),
+    "content.generate": pic('<path class="fill f2" transform="translate(1.4 1.2)" d="M4 20l1-5L16 4l4 4L9 19z"/><path class="line" d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4"/>'),
+    "search.run": pic('<circle class="fill" cx="10.5" cy="10.5" r="6.5"/><path class="line" d="M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM15.3 15.3L20.5 20.5"/>'),
+    "lab.create": pic('<path class="fill" transform="translate(-1.2 1.4)" d="M7.5 14h9l2.5 5a1 1 0 0 1-1 1.5H6A1 1 0 0 1 5 19z"/><path class="line" d="M9.5 3.5v6L5 19a1 1 0 0 0 1 1.5h12a1 1 0 0 0 1-1.5L14.5 9.5v-6M8.5 3.5h7M7.5 14h9"/>'),
+    "project.create": pic('<path class="fill f2" transform="translate(12 12) scale(.72) translate(-12 -12)" d="M3.5 6h6l2 2.5h9v11h-17z"/><path class="line" d="M3.5 6h6l2 2.5h9v11h-17z"/>'),
+    "record.role": pic('<path class="fill f2" transform="translate(1.2 1.2)" d="M4 5.5c3-1 5.5-.6 8 1v13c-2.5-1.6-5-2-8-1z"/><path class="line" d="M12 6.5c2.5-1.6 5-2 8-1v13c-3-1-5.5-.6-8 1-2.5-1.6-5-2-8-1v-13c3-1 5.5-.6 8 1zM12 6.5v13"/>'),
+    "schedule.create": PICS.week,
+    "document.create": pic('<path class="fill" transform="translate(1.4 -1.2)" d="M6 3.5h8l4 4v13H6z"/><path class="line" d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 16h6"/>'),
+  };
+  const taskCtx = (voice, files) => ({ today, person: snap && snap.person ? snap.person.key : "", via: voice ? "voice" : "text", files, guard: (t) => !!snap && t.split("\n").some((l) => E.detectIntent("запомни: " + l, {}, snap) === "sensitive") });
+  // Возвращает true, если фраза о блокноте или задачах; остальное разбирает person-engine.js.
+  function askTasks(text, voice) {
+    const busy = state && (state.pending || state.awaitDate) && !tasks.pending && !tasks.awaiting;
+    if (busy && !T.detect(text, tasks, today)) return false;                         // ждём ответ на вопрос о записи: «да» относится к ней
+    const was = tasks.pending, r = T.respond(tasks, text, taskCtx(voice)); tasks = r.state;
+    if (r.result.dropped) { markAsk("не отправлено"); add("bot", was ? "Предыдущую задачу не отправляю." : "Задачу не создаю."); }
+    if (!r.handled) return false;
+    if (r.result.task && was && was === formDraft) { form.text = ""; form.title = ""; }
+    releaseEngine(); show(r.result, voice); return true;
+  }
+  // Вопрос о задаче задан: прежний вопрос разговора закрыт, «да» относится к задаче
+  function releaseEngine() { if (state) { state.pending = null; state.awaitDate = null; state.awaitingScenario = null; state.awaitingGap = null; state.gapQueue = null; } }
+  let askCard = null, formDraft = null;                                       // карточка, которая ждёт «да»; черновик из формы блокнота
+  function markAsk(status) { if (askCard && tasks.pending === null) { askCard.badge.textContent = status; askCard = null; } }
+  function show(res, voice) {
+    if (res.pending && res.preview) { if (askCard) askCard.badge.textContent = "изменено"; lastQ = askCard = taskCard({ type: tasks.pending.type, title: TC.TYPES[tasks.pending.type], body: res.preview, status: "ждёт вашего «да»" }); }
+    else if (res.list && res.list.length) { add("bot", res.answer.split("\n")[0]); res.list.slice(0, 10).reverse().forEach((t) => taskCard(rowCard(t))); if (T.openIds(tasks).length) askStatus(); }
+    else if (res.task) sendTask(res.task);
+    else if (res.answer) { markAsk("не отправлено"); add("bot", res.answer); }
+    if (res.notebook) openNotebook(true);
+    if (voice) speak(res.speech || res.answer);
+    chips({});
+  }
+  const rowCard = (t) => ({ id: t.id, type: t.type, title: TC.TYPES[t.type], body: t.status === "sent" ? (t.title ? "«" + t.title + "»" : "") : T.rowText(t), status: T.statusText(t), bad: t.status === "failed" || t.status === "rejected" || t.silent, links: t.result && t.result.links, text: t.result && t.result.text, roleRef: t.type === "note.create" && t.status === "done" && t.task && !t.task.role && !t.roleGiven && tasks.caps && tasks.caps.accepts.includes("record.role") && tasks.caps.roles.length ? (t.result.ref || t.id) : null, roleTitle: t.title, retry: t.silent || (t.task && t.result && t.result.error && t.result.error.retry) });
+  function taskCard(c, at) {
+    const d = at || mk("div"); d.className = "sc task"; d.innerHTML = "";
+    const h = mk("h3"); h.innerHTML = TPICS[c.type] || ""; h.appendChild(mk("span", "", c.title)); d.badge = mk("span", "st" + (c.bad ? " bad" : ""), c.status); h.appendChild(d.badge); d.appendChild(h);
+    if (c.body) d.appendChild(mk("div", "body", c.body));
+    if (c.text) d.appendChild(mk("div", "body it", c.text));
+    const row = mk("div", "row");
+    for (const l of c.links || []) { if (!TC.isLink(l.url)) continue; const a = mk("a", "", l.title); a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer"; row.appendChild(a); }
+    if (c.retry && c.id) row.appendChild(btn("Отправить ещё раз", () => again(c.id)));
+    if (c.roleRef) row.appendChild(btn("Отнести к роли", () => { const r = T.propose(tasks, { type: "record.role", target: null, role: null, payload: { ref: c.roleRef, title: c.roleTitle } }, taskCtx(false)); tasks = r.state; releaseEngine(); show(r.result, false); }));
+    if (row.children.length) d.appendChild(row);
+    if (!at) { log.appendChild(d); log.scrollTop = log.scrollHeight; }
+    if (c.id) cards[c.id] = d;
+    return d;
+  }
+  function sendTask(task) {
+    const files = staged.filter((f) => (task.attachments || []).some((a) => a.id === f.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, blob: f.blob }));
+    if (files.length) { blobs[task.id] = files; staged = []; }
+    const out = files.length ? files : blobs[task.id] || [];
+    const old = askCard || cards[task.id]; askCard = null;                    // карточка с вопросом становится карточкой задачи и переезжает вниз
+    const d = taskCard(rowCard(tasks.tasks.find((t) => t.id === task.id)), old); if (old) { log.appendChild(d); log.scrollTop = log.scrollHeight; }
+    drawNotebook(); if (!nb.hidden) openNotebook(false);
+    clearTimeout(waits[task.id]);
+    waits[task.id] = setTimeout(() => { const s = T.silence(tasks, task.id); if (s) { add("bot", s); redraw(task.id); } }, NO_ANSWER);
+    if (demoRx) demoRx.task(task, out); else emit("companion:person:task", { task, files: out });
+  }
+  function redraw(id) { const t = tasks.tasks.find((x) => x.id === id); if (t && cards[id]) taskCard(rowCard(t), cards[id]); }
+  function again(id) {
+    const row = tasks.tasks.find((t) => t.id === id); if (row && row.status !== "sent" && blobs[id]) staged = blobs[id].map((b) => Object.assign({}, b, (row.task.attachments || []).find((a) => a.id === b.id)));
+    const r = T.retry(tasks, id, taskCtx(false)); if (!r) return; tasks = r.state; show(r.result, false);
+  }
+  // Ответ сайта о задаче (MixarparkPerson.taskResult)
+  function taskResult(r) {
+    const x = T.applyResult(tasks, r || {});
+    if (!x.ok) { emit("companion:person:error", { message: "taskResult: " + x.why }); return; }
+    if (!x.changed) return;
+    clearTimeout(waits[x.row.id]);
+    if (TC.FINAL.includes(x.row.status) && x.row.status === "done") delete blobs[x.row.id];
+    if (x.row.type === "record.role" && x.row.status === "done" && x.row.task) { const n = tasks.tasks.find((t) => t.id === x.row.task.payload.ref || (t.result && t.result.ref === x.row.task.payload.ref)); if (n) { n.roleGiven = true; redraw(n.id); } }
+    const q = lastQ && lastQ === log.lastElementChild ? lastQ : null;
+    if (cards[x.row.id]) redraw(x.row.id); else taskCard(rowCard(x.row));
+    if (TC.FINAL.includes(x.row.status) && cards[x.row.id] !== log.lastElementChild) { const d = add("bot", x.text); if (q) { log.insertBefore(d, q); log.scrollTop = log.scrollHeight; } }
+    emit("companion:person:taskUpdated", { id: x.row.id, status: x.row.status });
+  }
+  function askStatus() { const ids = T.openIds(tasks); if (demoRx) demoRx.status(ids); else emit("companion:person:taskStatus", { ids }); }
+  function setCaps(c) { tasks = T.setCapabilities(tasks, c); nbBtn.hidden = !tasks.caps || !tasks.caps.accepts.length; if (nbBtn.hidden) openNotebook(false); else drawNotebook(); }
+  function forgetTasks() { Object.values(waits).forEach(clearTimeout); for (const k of Object.keys(cards)) delete cards[k]; blobs = {}; staged = []; askCard = null; formDraft = null; form.text = ""; form.title = ""; form.lab = ""; form.role = ""; form.target = ""; stopVoice(true); tasks = T.fresh(null); nbBtn.hidden = true; openNotebook(false); }
+
+  // Форма блокнота: выбирает вид задачи, собирает текст и файлы. Отправка — только через показ целиком и «да».
+  const TABS = [["idea", "Идея", "note.create", "Записать"], ["concept", "Концепт", "note.create", "Записать"], ["kb", "Материал в Базу знаний", "note.create", "Записать"], ["library", "Материал в библиотеку", "note.create", "Записать"],
+    ["gen", "Генерация контента", "content.generate", "Запустить"], ["search", "Поиск по теме", "search.run", "Запустить"], ["research", "Сбор контекста и исследование", "search.run", "Запустить"],
+    ["lab", "Лаборатория", "lab.create", "Создать"], ["project", "Проект", "project.create", "Создать"], ["doc", "Документ", "document.create", "Создать"], ["schedule", "Расписание", "schedule.create", "Создать"]];
+  const WEEK = [[1, "пн"], [2, "вт"], [3, "ср"], [4, "чт"], [5, "пт"], [6, "сб"], [0, "вс"]];
+  const form = { tab: "idea", formats: ["Пост"], image: false, text: "", title: "", frequency: "once", kind: "doc", role: "", target: "", lab: "", event: false, date: "", start: "", end: "", duration: "60", weeks: "4", week: [], seats: "", place: "", keywords: "", client: "", direction: "" };
+  function openNotebook(on) { nb.hidden = !on; nbBtn.setAttribute("aria-expanded", String(!!on)); nbBtn.classList[on ? "add" : "remove"]("on"); if (on) drawNotebook(); }
+  function drawNotebook() {
+    if (nb.hidden || !tasks.caps) return;
+    const C = tasks.caps, tabs = TABS.filter((t) => C.accepts.includes(t[2]) && (t[2] !== "note.create" || C.spaces.includes(t[0]))); if (!tabs.some((t) => t[0] === form.tab)) form.tab = tabs[0][0];
+    const type = tabs.find((t) => t[0] === form.tab)[2], mat = form.tab === "kb" || form.tab === "library", note = type === "note.create" && !mat, gen = type === "content.generate", srch = type === "search.run", sched = type === "schedule.create";
+    nb.innerHTML = "";
+    const row = (...x) => { const d = mk("div", "row"); x.filter(Boolean).forEach((c) => d.appendChild(c)); nb.appendChild(d); return d; };
+    const pick = (label, on, fn) => { const b = btn(label, () => { fn(); drawNotebook(); }, on ? "on" : ""); b.setAttribute("aria-pressed", String(!!on)); return b; };
+    const what = mk("select"); for (const g of ["Записать", "Запустить", "Создать"]) { const og = mk("optgroup"); og.label = g; tabs.filter((t) => t[3] === g).forEach(([id, label]) => { const o = mk("option", "", label); o.value = id; og.appendChild(o); }); if (og.children.length) what.appendChild(og); }
+    what.value = form.tab; what.id = "nbWhat"; what.onchange = () => { form.tab = what.value; drawNotebook(); }; const wl = mk("label", "", "Что сделать"); wl.appendChild(what); row(wl);
+    if (gen) row(...TC.FORMATS.map((f) => pick(f, form.formats.includes(f), () => { form.formats = form.formats.includes(f) ? form.formats.filter((x) => x !== f) : form.formats.concat(f); })), pick("С изображением", form.image, () => { form.image = !form.image; }));
+    if (type === "document.create") row(...Object.keys(TC.DOCS).map((k) => pick(TC.DOCS[k][0].toUpperCase() + TC.DOCS[k].slice(1), form.kind === k, () => { form.kind = k; })));
+    if (form.tab === "search") row(...Object.keys(TC.FREQ).map((k) => pick(TC.FREQ[k], form.frequency === k, () => { form.frequency = k; })));
+    if (!note) { const i = mk("input"); i.placeholder = gen || srch ? "Тема" : sched && !form.event ? "Название: Консультация" : form.tab === "kb" ? "Название или ссылка ниже" : "Название"; i.value = form.title; i.maxLength = TC.MAX_TITLE; i.oninput = () => { form.title = i.value; }; nb.appendChild(i); }
+    const field = (label, key, kind, extra) => { const l = mk("label", "", label), i = mk("input"); i.type = kind; i.value = form[key]; Object.assign(i, extra || {}); i.oninput = () => { form[key] = i.value; }; l.appendChild(i); return l; };
+    if (sched) {
+      row(pick("Окна для записи", !form.event, () => { form.event = false; }), pick("Одно мероприятие", form.event, () => { form.event = true; }));
+      row(field("Первый день", "date", "date", { min: today }), field("С", "start", "time"), field("До", "end", "time"));
+      if (!form.event) {
+        row(...WEEK.map(([d, label]) => pick(label, form.week.includes(d), () => { form.week = form.week.includes(d) ? form.week.filter((x) => x !== d) : form.week.concat(d); })));
+        row(field("Длина окна, минут", "duration", "number", { min: 15, max: 480 }), form.week.length && field("Недель", "weeks", "number", { min: 1, max: 26 }), field("Мест в окне", "seats", "number", { min: 1 }));
+      } else row(field("Мест, пусто — без ограничения", "seats", "number", { min: 1 }));
+      row(field("Место или ссылка на встречу", "place", "text", { placeholder: "Онлайн", maxLength: 200 }));
+    }
+    if (srch) row(field(form.tab === "search" ? "Ключевые слова через запятую, если нужно" : "", "keywords", "text", { maxLength: 200 })).hidden = form.tab !== "search";
+    if (type === "project.create") row(field("Направление", "direction", "text", { maxLength: 200 }), field("Клиент", "client", "text", { maxLength: 200 }));
+    const ta = mk("textarea"); ta.placeholder = sched ? "Описание, если нужно" : mat ? "Ссылка, текст или комментарий" : note ? "Мысль, текст или ссылка" : gen ? "Ссылка на источник или исходный текст" : form.tab === "research" ? "Ссылка на материал и что выяснить" : srch ? "Отправная ссылка, если есть" : "Описание, если нужно"; ta.value = form.text; ta.maxLength = TC.MAX_TEXT; ta.oninput = () => { form.text = ta.value; }; nb.appendChild(ta);
+    if (note || gen || mat) {
+      const kinds = (C.limits.kinds || Object.keys(TC.KINDS)), file = (kind, label, accept) => kinds.includes(kind) && btn(label, () => pickFile(kind, accept));
+      row(file("photo", "Фото", "image/*"), file("audio", "Аудио", "audio/*"), file("video", "Видео", "video/*"), file("file", "Файл", ""), kinds.includes("voice") && btn(vrec ? "Остановить запись" : "Записать голос", toggleVoice, vrec ? "on" : ""));
+      if (staged.length) { const box = mk("div", "files"); staged.forEach((f) => { const d = mk("div", "", ""); d.appendChild(mk("span", "", `${TC.KINDS[f.kind]}: ${f.name}, ${f.size < 104858 ? Math.max(1, Math.round(f.size / 1024)) + " КБ" : (f.size / 1048576).toFixed(1).replace(".", ",") + " МБ"}`)); d.appendChild(btn("Убрать", () => { staged = staged.filter((x) => x !== f); drawNotebook(); })); box.appendChild(d); }); nb.appendChild(box); }
+      if (C.limits.maxFileBytes) nb.appendChild(mk("div", "hint", `Один файл до ${TC.mb(C.limits.maxFileBytes)}. Большое видео пришлите ссылкой.`));
+    }
+    const sel = (label, key, opts) => { const l = mk("label", "", label), s = mk("select"); opts.forEach(([v, t]) => { const o = mk("option", "", t); o.value = v; s.appendChild(o); }); s.value = form[key]; s.onchange = () => { form[key] = s.value; }; l.appendChild(s); return l; };
+    const rs = C.roles, ts = C.targets;
+    if ((type === "document.create" || (sched && C.features.includes("schedule.lab"))) && C.labs.length) row(sel("Лаборатория", "lab", [["", "Без лаборатории"]].concat(C.labs.map((l) => [l.id, l.name]))));
+    if (rs.length || ts.length > 1) row(rs.length && sel("Роль", "role", [["", C.role ? "Текущая роль сайта" : note ? "Не указана" : "Выберите роль"]].concat(C.role && note ? [["-", "Без роли"]] : [], rs.map((r) => [r.id, r.name]))), ts.length > 1 && !note && !mat && sel("Куда", "target", [["", "Выберет сайт"]].concat(ts.map((t) => [t, TC.TARGETS[t]]))));
+    row(btn("Проверить и отправить", submitNotebook, "main"), btn("Закрыть", () => openNotebook(false))).className = "row send";
+  }
+  function submitNotebook() {
+    if (vrec) { add("bot", "Сначала остановите запись голоса."); return; }
+    const C = tasks.caps, type = TABS.find((t) => t[0] === form.tab)[2], text = form.text.trim(), link = T.urls(text)[0], bare = link && text === link, title = form.title.trim();
+    const role = C.roles.find((r) => r.id === form.role); let p, sched;
+    if (form.tab === "kb" || form.tab === "library") p = { space: form.tab, title: title || undefined, text: bare ? undefined : text || undefined, url: link };
+    else if (type === "note.create") p = { space: form.tab, text: bare ? "" : text, url: link };
+    else if (type === "schedule.create") {
+      const first = form.date || (form.week.length ? today : ""), last = first && new Date(Date.parse(first) + (Math.min(26, Math.max(1, Number(form.weeks) || 1)) * 7 - 1) * 864e5).toISOString().slice(0, 10);
+      p = { title: title || (form.event ? "" : "Консультация"), description: text || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", location: form.place && !TC.isLink(form.place) ? form.place : undefined, meetUrl: TC.isLink(form.place) ? form.place : undefined };
+      const dates = [];
+      if (first && form.week.length && !form.event) for (let t = Date.parse(first); t <= Date.parse(last); t += 864e5) { if (form.week.includes(new Date(t).getUTCDay())) dates.push(new Date(t).toISOString().slice(0, 10)); }
+      else if (first) dates.push(first);
+      sched = T.applySchedule({ event: form.event }, { dates: dates.length ? dates : undefined, start: form.start || undefined, end: form.end || undefined, duration: form.event ? undefined : Number(form.duration) || 60, seats: Number(form.seats) > 0 ? Math.floor(Number(form.seats)) : undefined });
+    } else if (type === "content.generate") {
+      if (!form.formats.length) { add("bot", "Выберите, что подготовить: пост, статью или другой формат."); return; }
+      const src = bare ? { kind: "url", url: link } : text ? { kind: "text", text, url: link } : staged.length ? { kind: "files" } : { kind: "topic" };
+      p = { topic: title, formats: form.formats.slice(), image: form.image || undefined, source: src };
+    } else if (type === "search.run") p = { topic: title || (bare ? "" : text.slice(0, TC.MAX_TITLE)), mode: form.tab, frequency: form.tab === "search" ? form.frequency : "once", url: link, keywords: form.tab === "search" && form.keywords.trim() ? form.keywords.trim() : undefined, text: form.tab === "research" && title ? text.replace(link || "", "").trim() || undefined : undefined };
+    else p = Object.assign({ title, description: text || undefined }, type === "project.create" ? { direction: form.direction.trim() || undefined, client: form.client.trim() || undefined } : {}, type === "document.create" ? { kind: form.kind, text: text || undefined, description: undefined } : {});
+    const lab = C.labs.find((l) => l.id === form.lab); if (lab && (type === "document.create" || (type === "schedule.create" && C.features.includes("schedule.lab")))) { p.lab = lab.name; p.labId = lab.id; p.labRole = lab.role; }
+    const files = type === "note.create" || type === "content.generate" ? staged.map(({ id, kind, name, mime, size }) => ({ id, kind, name, mime, size })) : [];
+    const r = T.propose(tasks, { type, target: type === "note.create" ? null : form.target || null, role: role ? { id: role.id, name: role.name } : null, noRole: form.role === "-", sched, payload: p, request: null }, taskCtx(false, files)); tasks = r.state;
+    formDraft = tasks.pending || tasks.awaiting; releaseEngine();
+    if (r.result.pending || tasks.awaiting) openNotebook(false);                                // при «нет» текст и файлы остаются в блокноте
+    show(r.result, false);
+  }
+  let fileNo = 0;
+  function stage(kind, name, mime, blob) {
+    const f = { id: "F" + (++fileNo), kind, name: String(name || "файл").slice(0, 120), mime: String(mime || "application/octet-stream").split(";")[0], size: blob.size, blob };
+    const no = T.checkFiles(tasks.caps, staged.concat(f)); if (no) { add("bot", no); return; }
+    staged.push(f); drawNotebook();
+  }
+  function pickFile(kind, accept) { const i = mk("input"); i.type = "file"; if (accept) i.accept = accept; i.multiple = true; i.onchange = () => Array.from(i.files || []).forEach((f) => stage(kind, f.name, f.type, f)); i.click(); }
+  let vrec = null;
+  function stopVoice(drop) { if (!vrec) return; vrec.drop = drop; try { vrec.rec.stop(); } catch (e) { vrec = null; } }
+  function toggleVoice() {
+    if (vrec) { stopVoice(false); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { add("bot", "Запись голоса в этом браузере недоступна. Приложите аудиофайл."); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+      const rec = new MediaRecorder(stream), parts = [], me = { rec, drop: false }; vrec = me;
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); vrec = null; if (!me.drop && parts.length) { const type = rec.mimeType || parts[0].type || "audio/webm"; stage("voice", `Голос ${new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(":", "-")}.${/mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm"}`, type, new Blob(parts, { type })); } drawNotebook(); };
+      rec.start(); drawNotebook();
+    }).catch(() => add("bot", "Нет доступа к микрофону. Разрешите его в браузере или приложите аудиофайл."));
+  }
+  nbBtn.onclick = () => openNotebook(nb.hidden);
+
   document.getElementById("f").onsubmit = (e) => { e.preventDefault(); const t = q.value; q.value = ""; ask(t, false); };
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.getElementById("mic");
   if (!SR) mic.title = "Голосовой ввод в этом браузере недоступен, пишите текстом";
@@ -149,7 +358,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     try {
       let s = d.type === "loadMasterBase" ? PUB.publish(d.base, { owner: d.owner, now: new Date().toISOString() }) : d.snapshot;
       if (!s || s.schema !== "person-snapshot/1" || !s.person || !Array.isArray(s.nodes) || !Array.isArray(s.facts)) throw new Error("ждём снимок person-snapshot/1 или выгрузку Мастер-базы с полем sheets");
-      const same = snap && snap.person && snap.person.key === s.person.key;
+      const snapKey = snap && snap.person ? snap.person.key : null, same = snapKey === s.person.key;
       snap = JSON.parse(JSON.stringify(s)); if (d.today) today = String(d.today).slice(0, 10);
       label(s);
       if (same && state) {
@@ -157,6 +366,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
         if (state.awaitingGap && !(snap.gaps || []).some((g) => g.id === state.awaitingGap.id)) state.awaitingGap = null;
         chips({});
       } else {
+        const caps = tasks.caps, first = !snapKey; forgetTasks(); if (first && caps) setCaps(caps);   // возможности и роли относятся к человеку: другому сайт подаёт их заново
         state = null; log.innerHTML = ""; allWrites.length = 0; document.getElementById("writes").textContent = "пока ничего";
         add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({});
       }
@@ -165,7 +375,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   }
   // Забыть данные человека (вышел из кабинета): снимок, разговор и журнал записей стираются из страницы.
   function clearAll() {
-    snap = null; state = null; lastBatch = []; lastQ = null; allWrites.length = 0; log.innerHTML = "";
+    forgetTasks(); snap = null; state = null; lastBatch = []; lastQ = null; allWrites.length = 0; log.innerHTML = "";
     document.getElementById("writes").textContent = "пока ничего"; label(null); chips({});
     add("bot", "Жду данные от сайта: снимок человека или выгрузку Мастер-базы.");
     emit("companion:person:cleared", {});
@@ -176,6 +386,7 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
   if (hostMode) document.getElementById("wsum").textContent = "Что отправлено на запись в вашу таблицу";
   if (snap) { add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
   else add("bot", "Жду данные от сайта: снимок человека или выгрузку Мастер-базы.");
+  if (!hostMode && window.DemoReceiver) { demoRx = window.DemoReceiver.create({ reply: taskResult }); setCaps(demoRx.capabilities()); }
   emit("companion:person:ready", { version: snap ? snap.version : null, needsData: !snap });
   window.addEventListener("message", (e) => {
     if (!host || e.source !== host) return;                       // слушаем только своего хозяина
@@ -185,9 +396,11 @@ pre{white-space:pre-wrap;font-size:11px;background:var(--card);border:1px solid 
     if (d.type === "ask") ask(String(d.text || ""), false);
     else if (d.type === "load" || d.type === "loadMasterBase") load(d);
     else if (d.type === "writeResult") writeResult(d.result || {});
+    else if (d.type === "capabilities") setCaps(d.capabilities || null);
+    else if (d.type === "taskResult") (Array.isArray(d.result) ? d.result : [d.result]).forEach(taskResult);
     else if (d.type === "clear") clearAll();
     else if (d.type === "theme" && (d.theme === "dark" || d.theme === "light")) document.documentElement.setAttribute("data-theme", d.theme);
-    else if (d.type === "reset") { state = null; log.innerHTML = ""; if (snap) add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
+    else if (d.type === "reset") { state = null; tasks.pending = null; tasks.awaiting = null; for (const k of Object.keys(cards)) delete cards[k]; log.innerHTML = ""; if (snap) add("bot", E.respond(snap, null, "привет", { today }).result.answer); chips({}); }
   });
 })();
 </script>

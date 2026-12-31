@@ -17,15 +17,23 @@ pre{white-space:pre-wrap;font-size:11px;background:#fff;border:1px solid #DCE5E4
 </head>
 <body>
 <h2>Пример встраивания Компаньона человека</h2>
+<p>Блокнот и задачи работают с учебным приёмником: записи и файлы остаются в этой вкладке, ничего не создаётся.</p>
 <p>Так блок выглядит на чужой странице. Вставьте выгрузку Мастер-базы (JSON с полем <code>sheets</code>) или готовый снимок <code>person-snapshot/1</code> и нажмите «Загрузить». Данные остаются в этом браузере и никуда не отправляются.</p>
 <textarea id="data" placeholder='{"owner":"ENT-P-…","sheets":{"ЛЮДИ":[…],"СФЕРА":[…],"СРЕДА":[…],"ЦЕЛИ":[…]}}'></textarea>
 <div><button id="load">Загрузить</button><button id="demo">Взять вымышленного человека</button><button id="ask">Спросить: «Кого мне пора увидеть на этой неделе?»</button></div>
-<script src="embed.js" data-height="560"></script>
+<script src="embed.js" data-height="640"></script>
+<script src="task-contract.js"></script>
+<script src="demo-receiver.js"></script>
 <h3>События блока</h3>
 <pre id="ev"></pre>
 <script>
   const ev = document.getElementById("ev");
-  ["ready", "loaded", "answer", "scenario", "write", "error"].forEach((t) => MixarparkPerson.on(t, (d) => { ev.textContent = `${new Date().toLocaleTimeString()} ${t}: ${JSON.stringify(d).slice(0, 400)}\n` + ev.textContent; }));
+  ["ready", "loaded", "answer", "scenario", "write", "task", "taskStatus", "taskUpdated", "error"].forEach((t) => MixarparkPerson.on(t, (d) => { ev.textContent = `${new Date().toLocaleTimeString()} ${t}: ${JSON.stringify(d).slice(0, 400)}\n` + ev.textContent; }));
+  // Блокнот и задачи: сайт объявляет, что принимает, получает задачи и отвечает. Здесь приёмник демонстрационный: ничего не создаёт и не отправляет.
+  const receiver = DemoReceiver.create({ reply: (r) => MixarparkPerson.taskResult(r) });
+  MixarparkPerson.on("loaded", () => MixarparkPerson.capabilities(receiver.capabilities()));
+  MixarparkPerson.on("task", ({ task, files }) => receiver.task(task, files));
+  MixarparkPerson.on("taskStatus", ({ ids }) => receiver.status(ids));
   document.getElementById("load").onclick = () => {
     let d; try { d = JSON.parse(document.getElementById("data").value); } catch (e) { alert("Это не JSON: " + e.message); return; }
     if (d.schema === "person-snapshot/1") MixarparkPerson.load(d); else MixarparkPerson.loadMasterBase(d);

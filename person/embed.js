@@ -2,10 +2,12 @@
 /* Компаньон человека: встраивание одной строкой.
  *   <script src="https://companion.mixarpark.com/person/embed.js" data-height="640"></script>
  * Блок ставит iframe, ждёт данные от сайта и сообщает о своих действиях событиями на window:
- *   companion:person:ready | loaded | answer | scenario | write | writeResult | error   (event.detail — данные)
+ *   companion:person:ready | loaded | answer | scenario | write | writeResult | task | taskStatus | taskUpdated | error   (event.detail — данные)
  * Команды: MixarparkPerson.load(snapshot), .loadMasterBase(base, {owner, today}), .ask(text), .reset(), .on(type, fn),
  *          .writeResult(ответ сервера на запись: {ok, applied, rejected}), .clear() — забыть данные человека,
  *          .setTheme("dark" | "light") — тема сайта; data-theme="dark" — тема с самого начала
+ * Блокнот и задачи (person/contract/TASKS.md): .capabilities({receiver, targets, accepts, limits, roles, role, tasks}) — что сайт принимает,
+ *          .taskResult(ответ приёмника или список ответов). Пока сайт не вызвал capabilities, блокнота в блоке нет.
  * data-demo="1" — показать вымышленного человека, если сайт не подал своих данных.
  * Данные человека остаются в браузере: блок не отправляет их на сервер Компаньона. */
 (function () {
@@ -43,6 +45,8 @@
     ask: (text) => send({ type: "ask", text: String(text) }),
     reset: () => send({ type: "reset" }),
     writeResult: (result) => send({ type: "writeResult", result }),
+    capabilities: (c) => send({ type: "capabilities", capabilities: c }),   // включить блокнот и задачи: что принимает сайт
+    taskResult: (result) => send({ type: "taskResult", result }),            // ответ приёмника: companion-task-result/1
     clear: () => send({ type: "clear" }),                       // забыть данные человека (выход из кабинета)
     setTheme: (theme) => { paint(theme); send({ type: "theme", theme }); },
     on: (type, fn) => window.addEventListener(type.startsWith("companion:person:") ? type : "companion:person:" + type, (e) => fn(e.detail)),
