@@ -186,7 +186,7 @@ const CFG = window.VP_CONFIG || {};
     const t = setTimeout(close, 20000);
     box.querySelectorAll("button").forEach((b) => (b.onclick = async () => {
       clearTimeout(t); box.textContent = "Отправляю…";
-      const ok = await VP_PLAYER.rate(CFG.gasUrl, { resortId: S.resortId, scenarioId: (sc.id || sc.kind) + (sc.kind === "room" && sc.program ? " " + sc.program : ""), variant: sc.minutes ? sc.minutes + " мин" : sc.points ? "все " + sc.points.length + " точек" : "", score: +b.dataset.n, where: "plan" });
+      const ok = await VP_PLAYER.rate(CFG, { resortId: S.resortId, scenarioId: (sc.id || sc.kind) + (sc.kind === "room" && sc.program ? " " + sc.program : ""), variant: sc.minutes ? sc.minutes + " мин" : sc.points ? "все " + sc.points.length + " точек" : "", score: +b.dataset.n, where: "plan" });
       scBar.querySelector(".scl").textContent = ok ? `Спасибо, оценка ${b.dataset.n} из 5 записана без имени и почты` : "Не получилось отправить оценку";
       setTimeout(close, 1800);
     }));

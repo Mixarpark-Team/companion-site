@@ -35,7 +35,7 @@
     row.innerHTML = '<span class="rq">Как вам? Оценка анонимная:</span>' + [1, 2, 3, 4, 5].map((n) => `<button type="button" class="rn" data-n="${n}">${n}</button>`).join("");
     row.querySelectorAll(".rn").forEach((b) => (b.onclick = async () => {
       row.innerHTML = '<span class="rq">Отправляю…</span>';
-      const ok = await VP_PLAYER.rate(CFG.gasUrl, { ...info, score: +b.dataset.n, where: "test" });
+      const ok = await VP_PLAYER.rate(CFG, { ...info, score: +b.dataset.n, where: "test" });
       row.innerHTML = `<span class="rq">${ok ? "Спасибо, оценка " + b.dataset.n + " из 5 записана без имени и почты" : "Не получилось отправить оценку, попробуйте ещё раз позже"}</span>`;
     }));
   }

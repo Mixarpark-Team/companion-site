@@ -111,12 +111,20 @@
   }
 
   // Анонимная оценка сценария (решение 31.12): только сценарий, вариант, балл и курорт, без имени, почты и входа.
-  // Apps Script «rating» пишет лист «Оценки»; пока эта версия скрипта не развёрнута, оценка уходит строкой в «Пробелы».
-  async function rate(gasUrl, d) {
-    if (!gasUrl || typeof fetch !== "function") return false;
+  // Основной путь: n8n «04 Компаньон · Оценки сценариев» (cfg.ratingUrl) пишет строку в лист «Оценки».
+  // Запасной: Apps Script (cfg.gasUrl), действие rating, а без него строка в «Пробелы».
+  async function rate(cfg, d) {
+    cfg = typeof cfg === "string" ? { gasUrl: cfg } : cfg || {};
+    const gasUrl = cfg.gasUrl;
+    if ((!gasUrl && !cfg.ratingUrl) || typeof fetch !== "function") return false;
     const score = Math.max(1, Math.min(5, Math.round(+d.score || 0)));
     const base = { resortId: String(d.resortId || "").slice(0, 40), scenarioId: String(d.scenarioId || "").slice(0, 40), variant: String(d.variant || "").slice(0, 40), score, where: String(d.where || "").slice(0, 20) };
     const post = (b) => fetch(gasUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => null);
+    if (cfg.ratingUrl) {
+      const r = await fetch(cfg.ratingUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify(base) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      if (r && r.updates && r.updates.updatedRows) return true;
+    }
+    if (!gasUrl) return false;
     const j = await post({ action: "rating", ...base });
     if (j && j.ok) return true;
     const g = await post({ action: "gap", resortId: base.resortId, question: `${base.scenarioId}${base.variant ? " · " + base.variant : ""}: ${score} из 5 (${base.where})`, reason: "Оценка сценария, анонимно" });
