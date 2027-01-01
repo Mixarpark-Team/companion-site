@@ -15,7 +15,7 @@
       if (!owner) return;
       const line = owner.querySelector(".st"), pz = owner.querySelector(".pz");
       const show = (on) => owner.querySelectorAll(".pz,.nx,.sp").forEach((b) => (b.hidden = !on));
-      if (st === "idle" || st === "done") { show(false); owner.querySelector(".play").hidden = false; line.textContent = st === "done" ? "Сценарий закончен" : ""; if (owner.onDone && st === "done") owner.onDone(); return; }
+      if (st === "idle" || st === "done") { show(false); owner.querySelector(".play").hidden = false; line.textContent = st === "done" ? "Сценарий закончен" : ""; if (owner.onDone && st === "done") owner.onDone(); if (st === "done") askRating(owner); return; }
       owner.querySelector(".play").hidden = true; show(true);
       if (pz) pz.textContent = st === "paused" ? "Продолжить" : "Пауза";
       if (st === "paused") line.textContent = "Пауза";
@@ -25,10 +25,25 @@
       else line.textContent = st === "speaking" && info.phone ? "Звучит голосом телефона: запись этой фразы ещё не готова" : "Звучит";
     },
   });
+  // оценка после сценария: пять кнопок, без имени и почты
+  function askRating(card) {
+    const info = card.rateInfo && card.rateInfo();
+    if (!info) return;
+    let row = card.querySelector(".rate");
+    if (!row) { row = document.createElement("div"); row.className = "rate ctl"; card.appendChild(row); }
+    row.hidden = false;
+    row.innerHTML = '<span class="rq">Как вам? Оценка анонимная:</span>' + [1, 2, 3, 4, 5].map((n) => `<button type="button" class="rn" data-n="${n}">${n}</button>`).join("");
+    row.querySelectorAll(".rn").forEach((b) => (b.onclick = async () => {
+      row.innerHTML = '<span class="rq">Отправляю…</span>';
+      const ok = await VP_PLAYER.rate(CFG.gasUrl, { ...info, score: +b.dataset.n, where: "test" });
+      row.innerHTML = `<span class="rq">${ok ? "Спасибо, оценка " + b.dataset.n + " из 5 записана без имени и почты" : "Не получилось отправить оценку, попробуйте ещё раз позже"}</span>`;
+    }));
+  }
   window.VP_SCENARIO_UI = {
     player, tts,
     bind(card, getText, opts = {}) {
-      card.querySelector(".play").onclick = () => { player.unlock(); if (owner && owner !== card) player.stop(); owner = card; player.play(getText(), opts); };
+      if (opts.rate) card.rateInfo = opts.rate;
+      card.querySelector(".play").onclick = () => { const r = card.querySelector(".rate"); if (r) r.hidden = true; player.unlock(); if (owner && owner !== card) player.stop(); owner = card; player.play(getText(), opts); };
       const pz = card.querySelector(".pz"), nx = card.querySelector(".nx"), sp = card.querySelector(".sp");
       if (pz) pz.onclick = () => (player.state === "paused" ? player.resume() : player.pause());
       if (nx) nx.onclick = () => player.next();

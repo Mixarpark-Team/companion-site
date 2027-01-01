@@ -110,6 +110,19 @@
     return tts;
   }
 
+  // Анонимная оценка сценария (решение 31.12): только сценарий, вариант, балл и курорт, без имени, почты и входа.
+  // Apps Script «rating» пишет лист «Оценки»; пока эта версия скрипта не развёрнута, оценка уходит строкой в «Пробелы».
+  async function rate(gasUrl, d) {
+    if (!gasUrl || typeof fetch !== "function") return false;
+    const score = Math.max(1, Math.min(5, Math.round(+d.score || 0)));
+    const base = { resortId: String(d.resortId || "").slice(0, 40), scenarioId: String(d.scenarioId || "").slice(0, 40), variant: String(d.variant || "").slice(0, 40), score, where: String(d.where || "").slice(0, 20) };
+    const post = (b) => fetch(gasUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => null);
+    const j = await post({ action: "rating", ...base });
+    if (j && j.ok) return true;
+    const g = await post({ action: "gap", resortId: base.resortId, question: `${base.scenarioId}${base.variant ? " · " + base.variant : ""}: ${score} из 5 (${base.where})`, reason: "Оценка сценария, анонимно" });
+    return !!(g && g.ok);
+  }
+
   // музыка по пометке сценария: «бодрая» — живая петля, остальное — спокойная
   const musicFor = (base) => (note) => base + "music/" + (/бодр|энерг|весел/i.test(note || "") ? "lively" : "calm") + ".mp3";
 
@@ -248,5 +261,5 @@
     return { play, stop, pause, resume, next, unlock, get state() { return run.state; } };
   }
 
-  return { parse, split, phrases, duration, create, localVoice, srcOf, musicFor, BREATH_WORDS };
+  return { parse, split, phrases, duration, create, localVoice, srcOf, musicFor, rate, BREATH_WORDS };
 });

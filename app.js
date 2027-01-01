@@ -131,7 +131,7 @@ const CFG = window.VP_CONFIG || {};
     if (it.roomProgram) {
       const p = SC.room.find((x) => x.id === it.roomProgram);
       const v = p && (p.variants.find((x) => x.minutes === it.roomLength) || p.variants[0]);
-      return v ? { kind: "room", id: p.id, title: `${p.title}, ≈${v.minutes} мин`, minutes: v.minutes, text: v.text } : null;
+      return v ? { kind: "room", id: "ANI-ROOM-01", program: p.id, title: `${p.title}, ≈${v.minutes} мин`, minutes: v.minutes, text: v.text } : null;
     }
     if (it.animatorId === "ANI-COURSE-01") return { kind: "course", id: it.animatorId, title: SC.course.title, points: SC.course.points, at: 0 };
     if (it.animatorId === "ANI-GASTRO-01") return { kind: "gastro", id: it.animatorId, title: SC.gastro.title, text: SC.gastro.text };
@@ -154,7 +154,12 @@ const CFG = window.VP_CONFIG || {};
       scBar.hidden = false;
       pz.textContent = st === "paused" ? "Продолжить" : "Пауза";
       go.hidden = !(scCur && scCur.kind === "course" && (st === "point" || st === "done"));
-      if (st === "done") { line.textContent = scCur && scCur.kind === "course" && scCur.at < scCur.points.length ? "Точка пройдена" : "Сценарий закончен"; if (!(scCur && scCur.kind === "course" && scCur.at < scCur.points.length)) setTimeout(() => scPlayer.state === "done" && scPlayer.stop(), 2500); return; }
+      if (st === "done") {
+        const mid = scCur && scCur.kind === "course" && scCur.at < scCur.points.length;
+        line.textContent = mid ? "Точка пройдена" : "Сценарий закончен. Как вам? Оценка анонимная:";
+        if (!mid && scCur) askScenarioRating(scCur);
+        return;
+      }
       if (st === "point") { line.textContent = "Дойдите до следующей точки и нажмите «Я на точке»"; return; }
       line.textContent = st === "paused" ? "Пауза. Скажите «продолжить» или нажмите" : st === "waiting" ? (info.music ? "Музыка: " : "Пауза: ") + mm(info.left) : st === "breath" ? `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}` : "Звучит";
     },
@@ -167,6 +172,23 @@ const CFG = window.VP_CONFIG || {};
     let list = []; try { list = JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) {}
     if (badge && !list.some((b) => b.badge === badge)) { list.push({ scenarioId: sc.id || null, point: pt.n, badge, at: new Date().toISOString() }); try { localStorage.setItem(k, JSON.stringify(list)); } catch (e) {} }
     emit("achievement", { resortId: S.resortId, scenarioId: sc.id || null, point: pt.n, pointTitle: pt.title, badge, total: sc.points.length, earned: list.length });
+  }
+  // анонимная оценка в конце сценария: пять кнопок в полосе плеера, без имени, почты и входа
+  function askScenarioRating(sc) {
+    const row = scBar.querySelector(".scb");
+    const keep = [...row.children];
+    keep.forEach((b) => (b.hidden = true));
+    const box = el("span", "scrate");
+    box.innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join("");
+    row.appendChild(box);
+    const close = () => { box.remove(); keep.forEach((b) => (b.hidden = false)); if (scPlayer.state === "done") scPlayer.stop(); };
+    const t = setTimeout(close, 20000);
+    box.querySelectorAll("button").forEach((b) => (b.onclick = async () => {
+      clearTimeout(t); box.textContent = "Отправляю…";
+      const ok = await VP_PLAYER.rate(CFG.gasUrl, { resortId: S.resortId, scenarioId: (sc.id || sc.kind) + (sc.kind === "room" && sc.program ? " " + sc.program : ""), variant: sc.minutes ? sc.minutes + " мин" : sc.points ? "все " + sc.points.length + " точек" : "", score: +b.dataset.n, where: "plan" });
+      scBar.querySelector(".scl").textContent = ok ? `Спасибо, оценка ${b.dataset.n} из 5 записана без имени и почты` : "Не получилось отправить оценку";
+      setTimeout(close, 1800);
+    }));
   }
   function resumeAfterScenario() { if (V.on && V.state === "speaking" && !V.busy) startListening(); }
   function startScenario(sc) {
@@ -185,7 +207,7 @@ const CFG = window.VP_CONFIG || {};
     }
     if (scCur && scCur !== sc && !scCur.told) emit("scenario", { resortId: S.resortId, state: "stopped", id: scCur.id || null, kind: scCur.kind, title: scCur.title });
     scCur = sc; sc.told = false;
-    emit("scenario", { resortId: S.resortId, state: "start", id: sc.id || null, kind: sc.kind, title: sc.title, minutes: sc.minutes || null, points: sc.points ? sc.points.length : null });
+    emit("scenario", { resortId: S.resortId, state: "start", id: sc.id || null, program: sc.program || null, kind: sc.kind, title: sc.title, minutes: sc.minutes || null, points: sc.points ? sc.points.length : null });
     scBar.querySelector(".sct").textContent = sc.title;
     if (V.on) setVoice("speaking"); // в беседе на время сценария микрофон слушает только команды
     if (sc.kind === "course") { scBar.hidden = false; scBar.querySelector(".scl").textContent = "Подойдите к первой точке и нажмите «Я на точке»"; scBar.querySelector(".scgo").hidden = false; return; }

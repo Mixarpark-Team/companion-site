@@ -13,6 +13,7 @@ main{max-width:720px;margin:0 auto;padding:20px 16px 40px} h1{font-size:21px;mar
 select{font:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--muted);background:var(--card);color:var(--ink);margin:8px 0;max-width:100%}
 .ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .ctl button{border-radius:20px;padding:9px 16px;font:inherit;cursor:pointer;border:0;color:var(--ink);font-weight:600;background:linear-gradient(var(--fill),var(--fill)) 3px 2px/100% 100% no-repeat border-box var(--card);box-shadow:inset 0 0 0 1.5px var(--ink),3px 2px 0 0 var(--fill)}
 .ctl .sp,.ctl .nx,.ctl .pz{background:none;border:1px solid var(--accent);color:var(--accent);box-shadow:none;font-weight:400} .st{font-size:14px;color:var(--muted);margin-top:6px;min-height:1.4em}
+.rate{align-items:center} .rate .rq{font-size:14px;color:var(--muted);margin-right:4px} .ctl .rn{min-width:42px;padding:7px 0}
 .pts{margin:8px 0 0;padding:0;list-style:none} .pts li{margin:4px 0} .pts li.done{color:var(--muted);text-decoration:line-through}
 </style></head><body><main>
 <h1>Тестовый режим</h1>
@@ -90,7 +91,7 @@ for (const p of S.room) for (const v of p.variants) sel.add(new Option(`${p.titl
 const cur = () => { const [id, t] = sel.value.split(":"); const p = S.room.find((x) => x.id === id); return { p, v: p.variants.find((x) => x.tier === t) }; };
 const info = () => { const { p, v } = cur(); document.getElementById("roomInfo").textContent = `${p.when}. ${v.steps.join(", ")}`; };
 sel.onchange = () => { UI.player.stop(); info(); }; info();
-UI.bind(document.getElementById("room"), () => cur().v.text);
+UI.bind(document.getElementById("room"), () => cur().v.text, { rate: () => { const { p, v } = cur(); return { resortId: "zolotaya-dolina", scenarioId: "ANI-ROOM-01 " + p.id, variant: v.minutes + " мин" }; } });
 // аудио-курс по точкам
 const course = document.getElementById("course");
 document.getElementById("courseTitle").textContent = S.course.title;
@@ -101,8 +102,9 @@ const btn = course.querySelector(".play");
 const label = () => { btn.textContent = at < S.course.points.length ? `Я на точке ${at + 1}` : "Пройти заново"; };
 label();
 UI.bind(course, () => { if (at >= S.course.points.length) { at = 0; ul.querySelectorAll("li").forEach((li) => li.classList.remove("done")); } return S.course.points[at].text; });
-course.onDone = () => { ul.children[at] && ul.children[at].classList.add("done"); at++; label(); };
+course.onDone = () => { ul.children[at] && ul.children[at].classList.add("done"); at++; label(); if (at < S.course.points.length) course.querySelector(".st").textContent = "Точка пройдена. Дойдите до следующей и нажмите «Я на точке»"; };
+course.rateInfo = () => (at >= S.course.points.length ? { resortId: "zolotaya-dolina", scenarioId: S.course.id, variant: "все " + S.course.points.length + " точек" } : null);
 // гастроспектакль
 document.getElementById("gastroTitle").textContent = S.gastro.title;
-UI.bind(document.getElementById("gastro"), () => S.gastro.text);
+UI.bind(document.getElementById("gastro"), () => S.gastro.text, { rate: () => ({ resortId: "zolotaya-dolina", scenarioId: S.gastro.id, variant: "версия " + (S.version || "") }) });
 </script></body></html>
