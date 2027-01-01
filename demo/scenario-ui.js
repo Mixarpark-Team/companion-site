@@ -10,7 +10,7 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   let owner = null; // карточка, которая сейчас играет
   const player = VP_PLAYER.create({
-    tts,
+    tts, music: VP_PLAYER.musicFor("../"),
     onState(st, info) {
       if (!owner) return;
       const line = owner.querySelector(".st"), pz = owner.querySelector(".pz");
@@ -19,7 +19,7 @@
       owner.querySelector(".play").hidden = true; show(true);
       if (pz) pz.textContent = st === "paused" ? "Продолжить" : "Пауза";
       if (st === "paused") line.textContent = "Пауза";
-      else if (st === "waiting") line.textContent = (info.music ? "Музыка (будет добавлена): " : "Пауза: ") + mmss(info.left);
+      else if (st === "waiting") line.textContent = (info.music ? "Музыка: " : "Пауза: ") + mmss(info.left);
       else if (st === "breath") line.textContent = `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}`;
       else if (st === "point") { line.textContent = "Точка пройдена. Нажмите «Я на точке», когда дойдёте до следующей"; show(false); }
       else line.textContent = st === "speaking" && info.phone ? "Звучит голосом телефона: запись этой фразы ещё не готова" : "Звучит";

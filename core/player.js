@@ -104,10 +104,14 @@
     tts.index = load;
     // скачать весь голос заранее (кнопка в тестовом режиме): service worker кладёт файлы в кеш
     tts.prefetch = async (onProgress) => { const m = await load(); const files = [...new Set(Object.values(m || {}))]; let n = 0;
+      for (const m of ["calm", "lively"]) { try { await fetch(base + "music/" + m + ".mp3"); } catch (e) {} }
       for (const h of files) { try { await fetch(base + "voice/" + h + ".mp3"); } catch (e) {} n++; if (onProgress) onProgress(n, files.length); }
       return files.length; };
     return tts;
   }
+
+  // музыка по пометке сценария: «бодрая» — живая петля, остальное — спокойная
+  const musicFor = (base) => (note) => base + "music/" + (/бодр|энерг|весел/i.test(note || "") ? "lively" : "calm") + ".mp3";
 
   // ---------- проигрывание в браузере ----------
   // deps: { tts(text) → Promise<{audioBase64, audioMime}|null>, onState(state, info) }
@@ -201,7 +205,16 @@
         } else if (s.type === "pause") {
           if (!(await sleep(my, s.seconds, (left) => state("waiting", { left, note: s.note })))) return;
         } else if (s.type === "music") {
-          if (!(await sleep(my, s.seconds, (left) => state("waiting", { left, note: s.note, music: true })))) return;
+          // фоновая музыка CC0 (решение 31.12) на время упражнения: петля в том же звуковом элементе, в конце затухание
+          const url = deps.music ? deps.music(s.note) : null;
+          if (url && audio) { try { audio.onended = null; audio.loop = true; audio.volume = 0.6; audio.src = url; audio.play().catch(() => {}); } catch (e) {} }
+          const ok = await sleep(my, s.seconds, (left) => state("waiting", { left, note: s.note, music: true, playing: !!url }));
+          if (url && audio && my === run.id) {
+            for (let v = 0.6; v > 0.05 && my === run.id; v -= 0.1) { try { audio.volume = v; } catch (e) {} await new Promise((r) => setTimeout(r, 200)); }
+            try { audio.pause(); } catch (e) {}
+          }
+          if (audio) { audio.loop = false; try { audio.volume = 1; } catch (e) {} }
+          if (!ok) return;
           if (s.chime && !skipped()) await tone(660, 600);
         } else if (s.type === "breath") {
           const [inh, hold, exh] = s.pattern.length === 3 ? s.pattern : [s.pattern[0], 0, s.pattern[1]];
@@ -220,7 +233,7 @@
       }
       if (my === run.id) state("done");
     }
-    function halt() { run.id++; run.paused = false; try { synth && synth.cancel(); } catch (e) {} if (audio) { audio.onended = null; audio.pause(); } if (run.endSay) { const f = run.endSay; run.endSay = null; f(); } if (run.resume) run.resume(); }
+    function halt() { run.id++; run.paused = false; try { synth && synth.cancel(); } catch (e) {} if (audio) { audio.onended = null; audio.loop = false; audio.pause(); } if (run.endSay) { const f = run.endSay; run.endSay = null; f(); } if (run.resume) run.resume(); }
     function stop() { halt(); state("idle"); }
     function pause() { if (run.state === "idle" || run.state === "done") return; run.paused = true; if (audio) audio.pause(); try { synth && synth.speaking && synth.pause(); } catch (e) {} state("paused"); }
     function resume() { if (!run.paused) return; run.paused = false; if (audio && audio.src && !audio.ended && audio.currentTime > 0) audio.play().catch(() => {}); try { synth && synth.paused && synth.resume(); } catch (e) {} if (run.resume) run.resume(); state("playing"); }
@@ -235,5 +248,5 @@
     return { play, stop, pause, resume, next, unlock, get state() { return run.state; } };
   }
 
-  return { parse, split, phrases, duration, create, localVoice, srcOf, BREATH_WORDS };
+  return { parse, split, phrases, duration, create, localVoice, srcOf, musicFor, BREATH_WORDS };
 });

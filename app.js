@@ -142,6 +142,7 @@ const CFG = window.VP_CONFIG || {};
   const SC_OPTS = {
     get audio() { return player; },
     tts: window.VP_PLAYER ? VP_PLAYER.localVoice("./", (t) => geminiVoice(t)) : (t) => geminiVoice(t),
+    music: window.VP_PLAYER ? VP_PLAYER.musicFor("./") : null,
     onState(st, info) {
       if (!scBar) return;
       const line = scBar.querySelector(".scl"), pz = scBar.querySelector(".scpz"), go = scBar.querySelector(".scgo");
@@ -155,7 +156,7 @@ const CFG = window.VP_CONFIG || {};
       go.hidden = !(scCur && scCur.kind === "course" && (st === "point" || st === "done"));
       if (st === "done") { line.textContent = scCur && scCur.kind === "course" && scCur.at < scCur.points.length ? "Точка пройдена" : "Сценарий закончен"; if (!(scCur && scCur.kind === "course" && scCur.at < scCur.points.length)) setTimeout(() => scPlayer.state === "done" && scPlayer.stop(), 2500); return; }
       if (st === "point") { line.textContent = "Дойдите до следующей точки и нажмите «Я на точке»"; return; }
-      line.textContent = st === "paused" ? "Пауза. Скажите «продолжить» или нажмите" : st === "waiting" ? (info.music ? "Музыка будет здесь: " : "Пауза: ") + mm(info.left) : st === "breath" ? `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}` : "Звучит";
+      line.textContent = st === "paused" ? "Пауза. Скажите «продолжить» или нажмите" : st === "waiting" ? (info.music ? "Музыка: " : "Пауза: ") + mm(info.left) : st === "breath" ? `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}` : "Звучит";
     },
   };
   // Знак за точку курса: хранится только на устройстве, хозяин встраивания получает событие companion:achievement
