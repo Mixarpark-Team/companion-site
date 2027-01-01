@@ -61,8 +61,9 @@ select{font:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--mu
 <article class="ex" id="gastro">
   <div class="dir">Аудио-гастро-спектакль · за ужином</div>
   <h2 id="gastroTitle"></h2>
-  <div class="place">Отрывок версии 1. Полный спектакль соберётся по меню ресторана на январь.</div>
-  <div class="ctl"><button type="button" class="play">Слушать</button><button type="button" class="pz" hidden>Пауза</button><button type="button" class="nx" hidden>Дальше</button><button type="button" class="sp" hidden>Стоп</button></div>
+  <div class="place">Версия 2: пролог и четыре подачи по фермерскому сету с сайта курорта (ресторан «Шишка»). Нажимайте «Подали блюдо», когда приносят следующее. Придуманное для демо помечено в тексте сценария.</div>
+  <ul class="pts" id="gastroActs"></ul>
+  <div class="ctl"><button type="button" class="play">Мы за столом</button><button type="button" class="pz" hidden>Пауза</button><button type="button" class="nx" hidden>Дальше</button><button type="button" class="sp" hidden>Стоп</button></div>
   <div class="st"></div>
 </article>
 <p class="lead"><a href="audio-room.html">Тексты программ аудиономера</a> · <a href="excerpts.html">Три отрывка сценариев</a> · <a href="../">Компаньон</a></p>
@@ -104,7 +105,14 @@ label();
 UI.bind(course, () => { if (at >= S.course.points.length) { at = 0; ul.querySelectorAll("li").forEach((li) => li.classList.remove("done")); } return S.course.points[at].text; });
 course.onDone = () => { ul.children[at] && ul.children[at].classList.add("done"); at++; label(); if (at < S.course.points.length) course.querySelector(".st").textContent = "Точка пройдена. Дойдите до следующей и нажмите «Я на точке»"; };
 course.rateInfo = () => (at >= S.course.points.length ? { resortId: "zolotaya-dolina", scenarioId: S.course.id, variant: "все " + S.course.points.length + " точек" } : null);
-// гастроспектакль
+// гастроспектакль: пролог и подачи по кнопке «Подали блюдо»
+const gastro = document.getElementById("gastro"), gl = document.getElementById("gastroActs"), gb = gastro.querySelector(".play");
 document.getElementById("gastroTitle").textContent = S.gastro.title;
-UI.bind(document.getElementById("gastro"), () => S.gastro.text, { rate: () => ({ resortId: "zolotaya-dolina", scenarioId: S.gastro.id, variant: "версия " + (S.version || "") }) });
+const acts = S.gastro.points || [{ n: 1, title: "Пролог", text: S.gastro.text }];
+acts.forEach((a) => { const li = document.createElement("li"); li.textContent = `${a.n}. ${a.title}`; gl.appendChild(li); });
+let ga = 0;
+const glabel = () => { gb.textContent = ga === 0 ? "Мы за столом" : ga < acts.length ? "Подали блюдо" : "Слушать заново"; };
+UI.bind(gastro, () => { if (ga >= acts.length) { ga = 0; gl.querySelectorAll("li").forEach((li) => li.classList.remove("done")); } return acts[ga].text; });
+gastro.onDone = () => { gl.children[ga] && gl.children[ga].classList.add("done"); ga++; glabel(); if (ga < acts.length) gastro.querySelector(".st").textContent = "Когда принесут следующее блюдо, нажмите «Подали блюдо»"; };
+gastro.rateInfo = () => (ga >= acts.length ? { resortId: "zolotaya-dolina", scenarioId: S.gastro.id, variant: "пролог и " + (acts.length - 1) + " подачи" } : null);
 </script></body></html>

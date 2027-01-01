@@ -134,7 +134,7 @@ const CFG = window.VP_CONFIG || {};
       return v ? { kind: "room", id: "ANI-ROOM-01", program: p.id, title: `${p.title}, ≈${v.minutes} мин`, minutes: v.minutes, text: v.text } : null;
     }
     if (it.animatorId === "ANI-COURSE-01") return { kind: "course", id: it.animatorId, title: SC.course.title, points: SC.course.points, at: 0 };
-    if (it.animatorId === "ANI-GASTRO-01") return { kind: "gastro", id: it.animatorId, title: SC.gastro.title, text: SC.gastro.text };
+    if (it.animatorId === "ANI-GASTRO-01") return SC.gastro.points ? { kind: "gastro", id: it.animatorId, title: SC.gastro.title, points: SC.gastro.points, at: 0 } : { kind: "gastro", id: it.animatorId, title: SC.gastro.title, text: SC.gastro.text };
     return null;
   }
   let scBar = null, scCur = null;
@@ -147,20 +147,21 @@ const CFG = window.VP_CONFIG || {};
       if (!scBar) return;
       const line = scBar.querySelector(".scl"), pz = scBar.querySelector(".scpz"), go = scBar.querySelector(".scgo");
       const mm = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, "0")}`;
-      if (scCur && scCur.kind === "course" && scCur.cur && !scCur.cur.told && (st === "point" || st === "done")) earnBadge(scCur, scCur.cur);
-      if (st === "done" && scCur && !scCur.told && !(scCur.kind === "course" && scCur.at < scCur.points.length)) { scCur.told = true; emit("scenario", { resortId: S.resortId, state: "done", id: scCur.id || null, kind: scCur.kind, title: scCur.title }); }
+      if (scCur && scCur.points && scCur.cur && !scCur.cur.told && (st === "point" || st === "done")) earnBadge(scCur, scCur.cur);
+      if (st === "done" && scCur && !scCur.told && !(scCur.points && scCur.at < scCur.points.length)) { scCur.told = true; emit("scenario", { resortId: S.resortId, state: "done", id: scCur.id || null, kind: scCur.kind, title: scCur.title }); }
       if (st === "idle" && scCur && !scCur.told) emit("scenario", { resortId: S.resortId, state: "stopped", id: scCur.id || null, kind: scCur.kind, title: scCur.title });
       if (st === "idle") { scBar.hidden = true; scCur = null; if (V.on) resumeAfterScenario(); return; }
       scBar.hidden = false;
       pz.textContent = st === "paused" ? "Продолжить" : "Пауза";
-      go.hidden = !(scCur && scCur.kind === "course" && (st === "point" || st === "done"));
+      go.hidden = !(scCur && scCur.points && scCur.at < scCur.points.length && (st === "point" || st === "done"));
+      go.textContent = scCur && scCur.kind === "gastro" ? "Подали блюдо" : "Я на точке";
       if (st === "done") {
-        const mid = scCur && scCur.kind === "course" && scCur.at < scCur.points.length;
-        line.textContent = mid ? "Точка пройдена" : "Сценарий закончен. Как вам? Оценка анонимная:";
+        const mid = scCur && scCur.points && scCur.at < scCur.points.length;
+        line.textContent = mid ? (scCur.kind === "gastro" ? "Когда принесут следующее блюдо, нажмите «Подали блюдо»" : "Точка пройдена") : "Сценарий закончен. Как вам? Оценка анонимная:";
         if (!mid && scCur) askScenarioRating(scCur);
         return;
       }
-      if (st === "point") { line.textContent = "Дойдите до следующей точки и нажмите «Я на точке»"; return; }
+      if (st === "point") { line.textContent = scCur && scCur.kind === "gastro" ? "Когда принесут следующее блюдо, нажмите «Подали блюдо»" : "Дойдите до следующей точки и нажмите «Я на точке»"; return; }
       line.textContent = st === "paused" ? "Пауза. Скажите «продолжить» или нажмите" : st === "waiting" ? (info.music ? "Музыка: " : "Пауза: ") + mm(info.left) : st === "breath" ? `Дыхание: ${info.phase}, ${info.cycle} из ${info.cycles}` : "Звучит";
     },
   };
@@ -210,16 +211,18 @@ const CFG = window.VP_CONFIG || {};
     emit("scenario", { resortId: S.resortId, state: "start", id: sc.id || null, program: sc.program || null, kind: sc.kind, title: sc.title, minutes: sc.minutes || null, points: sc.points ? sc.points.length : null });
     scBar.querySelector(".sct").textContent = sc.title;
     if (V.on) setVoice("speaking"); // в беседе на время сценария микрофон слушает только команды
+    if (sc.points) sc.at = sc.at >= sc.points.length ? 0 : sc.at;
+    if (sc.kind === "gastro" && sc.points) { playCoursePoint(); return; }
     if (sc.kind === "course") { scBar.hidden = false; scBar.querySelector(".scl").textContent = "Подойдите к первой точке и нажмите «Я на точке»"; scBar.querySelector(".scgo").hidden = false; return; }
     scPlayer.play(sc.text);
   }
   function playCoursePoint() {
-    if (!scCur || scCur.kind !== "course") return;
+    if (!scCur || !scCur.points) return;
     scPlayer.unlock();
     const pt = scCur.points[scCur.at];
     if (!pt) return scPlayer.stop();
     scCur.at++; scCur.cur = pt;
-    scBar.querySelector(".sct").textContent = `${scCur.title}: точка ${pt.n} из ${scCur.points.length}, ${pt.title}`;
+    scBar.querySelector(".sct").textContent = scCur.kind === "gastro" ? `${scCur.title}: ${pt.title}, ${pt.n} из ${scCur.points.length}` : `${scCur.title}: точка ${pt.n} из ${scCur.points.length}, ${pt.title}`;
     scBar.querySelector(".scgo").hidden = true;
     scPlayer.play(pt.text);
   }
@@ -227,7 +230,7 @@ const CFG = window.VP_CONFIG || {};
   function scenarioCommand(cmd) {
     if (!scPlayer || !scCur) return false;
     if (cmd === "pause") { scPlayer.pause(); return true; }
-    if (cmd === "start") { if (scPlayer.state === "paused") scPlayer.resume(); else if (scCur.kind === "course" && (scPlayer.state === "point" || scPlayer.state === "done")) playCoursePoint(); else scPlayer.next(); return true; }
+    if (cmd === "start") { if (scPlayer.state === "paused") scPlayer.resume(); else if (scCur.points && (scPlayer.state === "point" || scPlayer.state === "done")) playCoursePoint(); else scPlayer.next(); return true; }
     if (cmd === "stop") { scPlayer.stop(); return true; }
     return false;
   }
